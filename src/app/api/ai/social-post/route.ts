@@ -8,6 +8,7 @@ export async function POST(req: Request) {
       jd?: JobDescription;
       platform?: SocialPlatform;
       angle?: PostAngle;
+      customRequirements?: string;
     };
 
     if (!body.jd || !body.platform) {
@@ -20,7 +21,8 @@ export async function POST(req: Request) {
     const data = await generateSocialPost(
       body.jd,
       body.platform,
-      body.angle ?? "balanced"
+      body.angle ?? "balanced",
+      body.customRequirements
     );
     return NextResponse.json({ data });
   } catch (err) {

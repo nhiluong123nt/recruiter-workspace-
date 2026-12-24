@@ -104,24 +104,27 @@ export interface GeneratedPostResult {
 export async function generateSocialPost(
   jd: JobDescription,
   platform: SocialPlatform,
-  angle: PostAngle
+  angle: PostAngle,
+  customRequirements?: string
 ): Promise<GeneratedPostResult> {
   const safeJd = sanitizeJdForPublic(jd);
   const ai = getClient();
+  const extraReq = customRequirements?.trim();
 
   if (!ai) {
     return {
       title: `[${platform.toUpperCase()}] ${safeJd.title}`,
-      content: `🚀 Đang tìm đồng đội cho vị trí ${safeJd.title} (${safeJd.location})\n\n• Đơn vị: ${safeJd.company_display}\n• Kinh nghiệm: ${safeJd.experience_level || "Linh hoạt"}\n• Thu nhập: ${safeJd.salary_range}\n\n${safeJd.content_markdown.slice(0, 320)}...\n\n📩 Nhắn tin trực tiếp hoặc bình luận bên dưới để nhận JD chi tiết nhé!`,
+      content: `🚀 Đang tìm đồng đội cho vị trí ${safeJd.title} (${safeJd.location})\n\n• Đơn vị: ${safeJd.company_display}\n• Kinh nghiệm: ${safeJd.experience_level || "Linh hoạt"}\n• Thu nhập: ${safeJd.salary_range}\n${extraReq ? `\n📌 Yêu cầu bổ sung đã áp dụng: ${extraReq}\n` : ""}\n${safeJd.content_markdown.slice(0, 280)}...\n\n📩 Nhắn tin trực tiếp hoặc bình luận bên dưới để nhận JD chi tiết nhé!`,
       hashtags: ["#tuyendung", "#vieclam", "#hiring"],
       demo_mode: true,
     };
   }
 
   const prompt = `Bạn là chuyên gia Recruitment Marketing tại Việt Nam.
-Hãy viết 1 bài đăng tuyển dụng tiếng Việt chuẩn SEO và tối ưu thuật toán nền tảng.
+Hãy viết 1 bài đăng tuyển dụng tiếng Việt chuẩn SEO, chuyên nghiệp và tối ưu thuật toán nền tảng.
 - Nền tảng: ${PLATFORM_RULES[platform]}
 - Góc tiếp cận: ${ANGLE_RULES[angle]}
+${extraReq ? `- YÊU CẦU RIÊNG BẮT BUỘC CỦA RECRUITER (PHẢI TUÂN THỦ 100%): ${extraReq}` : ""}
 - TUYỆT ĐỐI chỉ dùng thông tin công khai dưới đây, không bịa thêm quyền lợi không có.
 
 DỮ LIỆU JD CÔNG KHAI:
@@ -304,4 +307,48 @@ ${originalText}`;
   });
 
   return { optimized_text: (response.text ?? originalText).trim() };
+}
+
+export async function generateCandidateReply(params: {
+  category: string;
+  customRequirements: string;
+  candidateName?: string | null;
+  jdTitle?: string | null;
+  candidateMessage?: string;
+}): Promise<{ title: string; body_template: string; demo_mode?: boolean }> {
+  const ai = getClient();
+  const nameToken = params.candidateName?.trim() || "{{ten_ung_vien}}";
+  const jdToken = params.jdTitle?.trim() || "{{vi_tri}}";
+
+  if (!ai) {
+    return {
+      title: `Phản hồi (${params.category}) — ${params.customRequirements.slice(0, 40)}`,
+      body_template: `Chào ${nameToken},\n\nCảm ơn bạn đã trao đổi về vị trí ${jdToken}.\n\n[Nội dung soạn theo yêu cầu: "${params.customRequirements}" — thêm GEMINI_API_KEY vào .env.local để Gemini 2.5 Flash viết chi tiết & tự nhiên nhất]\n\nRất mong nhận được phản hồi sớm từ bạn!`,
+      demo_mode: true,
+    };
+  }
+
+  const prompt = `Bạn là Chuyên viên Tuyển dụng chuyên nghiệp tại Việt Nam.
+Hãy soạn 1 tin nhắn/email trả lời ứng viên lịch sự, tinh tế, rõ ràng và giữ hình ảnh thương hiệu tuyển dụng tốt.
+- Nhóm tình huống: ${params.category}
+- Tên ứng viên (hoặc giữ nguyên biến): ${nameToken}
+- Vị trí tuyển dụng (hoặc giữ nguyên biến): ${jdToken}
+${params.candidateMessage?.trim() ? `- Tin nhắn ứng viên vừa gửi:\n${params.candidateMessage.trim()}` : ""}
+- YÊU CẦU RIÊNG BẮT BUỘC CỦA RECRUITER: ${params.customRequirements}
+
+Trả về ĐÚNG JSON:
+{
+  "title": "Tiêu đề ngắn gọn để lưu vào Kho mẫu trả lời",
+  "body_template": "Nội dung tin nhắn hoàn chỉnh, sẵn sàng copy gửi ngay"
+}`;
+
+  const response = await ai.models.generateContent({
+    model: MODEL_NAME,
+    contents: prompt,
+    config: { responseMimeType: "application/json" },
+  });
+
+  return safeJsonParse<{ title: string; body_template: string }>(
+    response.text ?? "{}"
+  );
 }

@@ -8,11 +8,45 @@ import type {
 
 const now = new Date().toISOString();
 
+export const DEFAULT_DOMAINS: string[] = [
+  "Công nghệ thông tin (IT)",
+  "Kinh doanh / Sales",
+  "Marketing / Truyền thông",
+  "Nhân sự / Hành chính (HR)",
+  "Tài chính / Kế toán",
+  "Vận hành / Chuỗi cung ứng",
+  "Thiết kế / Sáng tạo",
+  "Chăm sóc khách hàng",
+  "Sản xuất / Kỹ thuật",
+];
+
+export const DEFAULT_INDUSTRIES: string[] = [
+  "Phần mềm / SaaS",
+  "Fintech / Tài chính - Ngân hàng",
+  "Thương mại điện tử (E-commerce)",
+  "Bất động sản / Xây dựng",
+  "Bán lẻ / FMCG",
+  "Giáo dục / EdTech",
+  "Y tế / Dược phẩm",
+  "Logistics / Xuất nhập khẩu",
+  "Sản xuất / Công nghiệp",
+  "Agency / Dịch vụ",
+];
+
+export const DEFAULT_SOURCES: string[] = [
+  "Công ty nội bộ",
+  "Google Sheet nguồn ngoài",
+  "Đối tác Headhunt / Agency",
+  "Giới thiệu nội bộ",
+  "Khách hàng doanh nghiệp",
+];
+
 export const SEED_JDS: JobDescription[] = [
   {
     id: "jd-demo-1",
     title: "Senior Fullstack Engineer (Next.js / Node.js)",
     source_type: "internal",
+    source_name: "Công ty nội bộ",
     is_blind: false,
     internal_company_name: "Công ty Nội Bộ",
     internal_notes: "Hiring Manager cần onboard trong tháng tới, ưu tiên có kinh nghiệm SaaS.",
@@ -35,6 +69,7 @@ export const SEED_JDS: JobDescription[] = [
     id: "jd-demo-2",
     title: "Trưởng nhóm Kinh doanh B2B (Enterprise Sales)",
     source_type: "external",
+    source_name: "Google Sheet nguồn ngoài",
     is_blind: true,
     internal_company_name: "Đối tác Fintech ABC (BẢO MẬT - KHÔNG CÔNG KHAI)",
     internal_notes: "Phí dịch vụ 1.5 tháng lương. Liên hệ chị Lan HRD trước khi gửi CV.",

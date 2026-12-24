@@ -30,6 +30,7 @@ export interface JobDescription {
   id: string;
   title: string;
   source_type: JdSourceType;
+  source_name: string;
   is_blind: boolean;
   internal_company_name: string | null;
   internal_notes: string | null;

@@ -6,17 +6,25 @@ import {
   EyeOff,
   FilePlus2,
   FileText,
+  Filter,
+  Plus,
+  RotateCcw,
   Save,
   Search,
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { SmartCombobox } from "@/components/SmartCombobox";
 import { useWorkspace } from "@/lib/store";
 import type { JdSourceType, JdStatus, JobDescription } from "@/lib/types";
 
-const EMPTY_JD: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updated_at"> = {
+const EMPTY_JD: Omit<
+  JobDescription,
+  "id" | "deleted_at" | "created_at" | "updated_at"
+> = {
   title: "",
   source_type: "internal",
+  source_name: "Công ty nội bộ",
   is_blind: false,
   internal_company_name: "",
   internal_notes: "",
@@ -32,16 +40,38 @@ const EMPTY_JD: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updat
   last_synced_at: null,
 };
 
+type ExtraFilterKey = "industry" | "location" | "experience" | "source_name";
+
 export default function JdsPage() {
-  const { jds, addJd, updateJd, softDeleteJd } = useWorkspace();
+  const {
+    jds,
+    domains,
+    industries,
+    sources,
+    addDomain,
+    addIndustry,
+    addSource,
+    addJd,
+    updateJd,
+    softDeleteJd,
+  } = useWorkspace();
+
   const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
 
-  // Filters
+  // Core filters + dynamic "+ Thêm lọc"
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [sourceNameFilter, setSourceNameFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [locationFilter, setLocationFilter] = useState<string>("all");
   const [domainFilter, setDomainFilter] = useState<string>("all");
+  const [industryFilter, setIndustryFilter] = useState<string>("all");
+  const [locationFilter, setLocationFilter] = useState<string>("all");
+  const [expFilter, setExpFilter] = useState<string>("all");
+  const [activeExtraFilters, setActiveExtraFilters] = useState<ExtraFilterKey[]>([
+    "industry",
+    "location",
+  ]);
+  const [showAddFilterMenu, setShowAddFilterMenu] = useState(false);
 
   // Editor state
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -63,25 +93,61 @@ export default function JdsPage() {
     () => Array.from(new Set(activeJds.map((j) => j.location).filter(Boolean))),
     [activeJds]
   );
-  const uniqueDomains = useMemo(
-    () => Array.from(new Set(activeJds.map((j) => j.domain).filter(Boolean))),
+  const uniqueExperiences = useMemo(
+    () =>
+      Array.from(new Set(activeJds.map((j) => j.experience_level).filter(Boolean))),
     [activeJds]
   );
 
   const filteredJds = useMemo(() => {
     return activeJds.filter((j) => {
       if (sourceFilter !== "all" && j.source_type !== sourceFilter) return false;
+      if (sourceNameFilter !== "all" && j.source_name !== sourceNameFilter)
+        return false;
       if (statusFilter !== "all" && j.status !== statusFilter) return false;
-      if (locationFilter !== "all" && j.location !== locationFilter) return false;
       if (domainFilter !== "all" && j.domain !== domainFilter) return false;
+      if (industryFilter !== "all" && j.industry !== industryFilter) return false;
+      if (locationFilter !== "all" && j.location !== locationFilter) return false;
+      if (expFilter !== "all" && j.experience_level !== expFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
-        const hay = `${j.title} ${j.domain} ${j.industry} ${j.location} ${j.experience_level} ${j.content_markdown}`.toLowerCase();
+        const hay = `${j.title} ${j.source_name} ${j.domain} ${j.industry} ${j.location} ${j.experience_level} ${j.content_markdown}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [activeJds, sourceFilter, statusFilter, locationFilter, domainFilter, search]);
+  }, [
+    activeJds,
+    sourceFilter,
+    sourceNameFilter,
+    statusFilter,
+    domainFilter,
+    industryFilter,
+    locationFilter,
+    expFilter,
+    search,
+  ]);
+
+  const hasActiveFilter =
+    search !== "" ||
+    sourceFilter !== "all" ||
+    sourceNameFilter !== "all" ||
+    statusFilter !== "all" ||
+    domainFilter !== "all" ||
+    industryFilter !== "all" ||
+    locationFilter !== "all" ||
+    expFilter !== "all";
+
+  const resetFilters = () => {
+    setSearch("");
+    setSourceFilter("all");
+    setSourceNameFilter("all");
+    setStatusFilter("all");
+    setDomainFilter("all");
+    setIndustryFilter("all");
+    setLocationFilter("all");
+    setExpFilter("all");
+  };
 
   const openExisting = (jd: JobDescription) => {
     setIsCreating(false);
@@ -89,6 +155,11 @@ export default function JdsPage() {
     setForm({
       title: jd.title,
       source_type: jd.source_type,
+      source_name:
+        jd.source_name ||
+        (jd.source_type === "external"
+          ? "Google Sheet nguồn ngoài"
+          : "Công ty nội bộ"),
       is_blind: jd.is_blind,
       internal_company_name: jd.internal_company_name ?? "",
       internal_notes: jd.internal_notes ?? "",
@@ -119,6 +190,10 @@ export default function JdsPage() {
       setFeedback("Vui lòng nhập tiêu đề vị trí JD.");
       return;
     }
+    if (form.domain.trim()) addDomain(form.domain);
+    if (form.industry.trim()) addIndustry(form.industry);
+    if (form.source_name.trim()) addSource(form.source_name);
+
     const payload = {
       ...form,
       internal_company_name: form.internal_company_name?.trim() || null,
@@ -175,7 +250,7 @@ export default function JdsPage() {
   };
 
   const handleExportDoc = () => {
-    const html = `<html><head><meta charset="utf-8"><title>${form.title}</title></head><body><h1>${form.title}</h1><p><strong>Lĩnh vực:</strong> ${form.domain} | <strong>Ngành:</strong> ${form.industry} | <strong>Địa điểm:</strong> ${form.location} | <strong>Kinh nghiệm:</strong> ${form.experience_level}</p><pre style="font-family: Arial; white-space: pre-wrap;">${form.content_markdown}</pre></body></html>`;
+    const html = `<html><head><meta charset="utf-8"><title>${form.title}</title></head><body><h1>${form.title}</h1><p><strong>Nguồn:</strong> ${form.source_name} | <strong>Lĩnh vực:</strong> ${form.domain} | <strong>Ngành:</strong> ${form.industry} | <strong>Địa điểm:</strong> ${form.location} | <strong>Kinh nghiệm:</strong> ${form.experience_level}</p><pre style="font-family: Arial; white-space: pre-wrap;">${form.content_markdown}</pre></body></html>`;
     const blob = new Blob([html], { type: "application/msword" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -185,13 +260,19 @@ export default function JdsPage() {
     URL.revokeObjectURL(url);
   };
 
-  // Keep form synced on initial mount if a JD exists
   React.useEffect(() => {
     if (!isCreating && selectedJd && form.title === "" && selectedJd.title !== "") {
       openExisting(selectedJd);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedJd?.id]);
+
+  const extraFilterOptions: { key: ExtraFilterKey; label: string }[] = [
+    { key: "industry", label: "Ngành" },
+    { key: "location", label: "Địa điểm" },
+    { key: "experience", label: "Kinh nghiệm" },
+    { key: "source_name", label: "Nguồn chi tiết" },
+  ];
 
   return (
     <div className="space-y-5">
@@ -201,7 +282,7 @@ export default function JdsPage() {
             Kho JD (Kiểu Google Docs)
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400">
-            Phân loại JD Nội bộ & Nguồn ngoài (hỗ trợ Ẩn danh), lọc đa chiều và lưu liên kết Google Docs.
+            Chọn & gõ gợi ý Lĩnh vực / Ngành / Nguồn (tự bổ sung mới), bộ lọc đa chiều linh hoạt và bảo vệ Blind JD.
           </p>
         </div>
         <button
@@ -214,60 +295,155 @@ export default function JdsPage() {
         </button>
       </div>
 
-      {/* Filter bar */}
-      <div className="p-3.5 rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 flex flex-wrap gap-2.5 items-center">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm theo tên vị trí, kỹ năng, ngành..."
-            className="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-          />
+      {/* Filter Bar with "+ Thêm lọc" */}
+      <div className="p-3.5 rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 space-y-2.5">
+        <div className="flex flex-wrap gap-2 items-center">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm nhanh theo vị trí, kỹ năng, ngành, nguồn..."
+              className="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            />
+          </div>
+
+          <select
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+          >
+            <option value="all">Loại nguồn: Tất cả</option>
+            <option value="internal">Công ty nội bộ</option>
+            <option value="external">Nguồn ngoài</option>
+          </select>
+
+          <select
+            value={domainFilter}
+            onChange={(e) => setDomainFilter(e.target.value)}
+            className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+          >
+            <option value="all">Lĩnh vực: Tất cả</option>
+            {domains.map((d) => (
+              <option key={d} value={d}>{d}</option>
+            ))}
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+          >
+            <option value="all">Trạng thái: Tất cả</option>
+            <option value="urgent">Gấp (Urgent)</option>
+            <option value="open">Đang tuyển</option>
+            <option value="on_hold">Tạm dừng</option>
+            <option value="closed">Đã đóng</option>
+          </select>
+
+          {activeExtraFilters.includes("industry") && (
+            <select
+              value={industryFilter}
+              onChange={(e) => setIndustryFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            >
+              <option value="all">Ngành: Tất cả</option>
+              {industries.map((ind) => (
+                <option key={ind} value={ind}>{ind}</option>
+              ))}
+            </select>
+          )}
+
+          {activeExtraFilters.includes("location") && (
+            <select
+              value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            >
+              <option value="all">Địa điểm: Tất cả</option>
+              {uniqueLocations.map((loc) => (
+                <option key={loc} value={loc}>{loc}</option>
+              ))}
+            </select>
+          )}
+
+          {activeExtraFilters.includes("experience") && (
+            <select
+              value={expFilter}
+              onChange={(e) => setExpFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            >
+              <option value="all">Kinh nghiệm: Tất cả</option>
+              {uniqueExperiences.map((ex) => (
+                <option key={ex} value={ex}>{ex}</option>
+              ))}
+            </select>
+          )}
+
+          {activeExtraFilters.includes("source_name") && (
+            <select
+              value={sourceNameFilter}
+              onChange={(e) => setSourceNameFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            >
+              <option value="all">Nguồn chi tiết: Tất cả</option>
+              {sources.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          )}
+
+          {/* "+ Thêm lọc" dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowAddFilterMenu((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-dashed border-blue-400 text-[#2563EB] hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> Thêm lọc
+            </button>
+            {showAddFilterMenu && (
+              <div className="absolute right-0 mt-1 w-48 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#18181B] shadow-lg p-1.5 z-30 space-y-1">
+                {extraFilterOptions.map((opt) => {
+                  const enabled = activeExtraFilters.includes(opt.key);
+                  return (
+                    <label
+                      key={opt.key}
+                      className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 dark:hover:bg-zinc-800 text-xs cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={enabled}
+                        onChange={() =>
+                          setActiveExtraFilters((prev) =>
+                            enabled
+                              ? prev.filter((k) => k !== opt.key)
+                              : [...prev, opt.key]
+                          )
+                        }
+                      />
+                      <Filter className="w-3 h-3 text-slate-400" />
+                      {opt.label}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" /> Xóa lọc
+            </button>
+          )}
         </div>
-        <select
-          value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value)}
-          className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-        >
-          <option value="all">Tất cả nguồn</option>
-          <option value="internal">Công ty nội bộ</option>
-          <option value="external">Nguồn ngoài</option>
-        </select>
-        <select
-          value={domainFilter}
-          onChange={(e) => setDomainFilter(e.target.value)}
-          className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-        >
-          <option value="all">Tất cả lĩnh vực</option>
-          {uniqueDomains.map((d) => (
-            <option key={d} value={d}>{d}</option>
-          ))}
-        </select>
-        <select
-          value={locationFilter}
-          onChange={(e) => setLocationFilter(e.target.value)}
-          className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-        >
-          <option value="all">Tất cả địa điểm</option>
-          {uniqueLocations.map((loc) => (
-            <option key={loc} value={loc}>{loc}</option>
-          ))}
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-        >
-          <option value="all">Mọi trạng thái</option>
-          <option value="urgent">Gấp (Urgent)</option>
-          <option value="open">Đang tuyển</option>
-          <option value="on_hold">Tạm dừng</option>
-          <option value="closed">Đã đóng</option>
-        </select>
       </div>
 
-      {/* Split view: Left list + Right Google-Docs-style Editor */}
+      {/* Split view */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-4 space-y-2.5 max-h-[75vh] overflow-y-auto pr-1">
           {filteredJds.length === 0 ? (
@@ -293,31 +469,23 @@ export default function JdsPage() {
                       {jd.title}
                     </div>
                     {jd.is_blind && (
-                      <span
-                        title="Chế độ Ẩn danh Nguồn ngoài"
-                        className="shrink-0 inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
-                      >
+                      <span className="shrink-0 inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
                         <EyeOff className="w-3 h-3" /> Ẩn danh
                       </span>
                     )}
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
-                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">
-                      {jd.source_type === "external" ? "Nguồn ngoài" : "Nội bộ"}
+                    <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                      {jd.source_name}
                     </span>
-                    {jd.domain && (
+                    {jd.industry && (
                       <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">
-                        {jd.domain}
+                        {jd.industry}
                       </span>
                     )}
                     {jd.location && (
                       <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">
                         {jd.location}
-                      </span>
-                    )}
-                    {jd.experience_level && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">
-                        {jd.experience_level}
                       </span>
                     )}
                   </div>
@@ -360,7 +528,7 @@ export default function JdsPage() {
                     setSelectedId(null);
                     setIsCreating(true);
                     setForm(EMPTY_JD);
-                    setFeedback("Đã chuyển JD vào Thùng rác (có thể khôi phục).");
+                    setFeedback("Đã chuyển JD vào Thùng rác.");
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                 >
@@ -385,7 +553,7 @@ export default function JdsPage() {
           {showAiParse && (
             <div className="p-3.5 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 space-y-2">
               <div className="text-xs font-medium text-indigo-900 dark:text-indigo-200">
-                Dán nội dung JD thô (từ Email / Zalo / Google Sheet) để AI tự phân loại:
+                Dán nội dung JD thô (từ Email / Zalo / Google Sheet) để AI tự bóc tách:
               </div>
               <textarea
                 rows={4}
@@ -414,7 +582,7 @@ export default function JdsPage() {
             </div>
           )}
 
-          {/* Metadata grid */}
+          {/* Metadata with SmartComboboxes */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="md:col-span-2">
               <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
@@ -430,7 +598,7 @@ export default function JdsPage() {
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                Nguồn tuyển dụng
+                Phân loại nguồn
               </label>
               <select
                 value={form.source_type}
@@ -439,7 +607,7 @@ export default function JdsPage() {
                   setForm({
                     ...form,
                     source_type: val,
-                    is_blind: val === "external" ? true : false,
+                    is_blind: val === "external",
                   });
                 }}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
@@ -451,41 +619,43 @@ export default function JdsPage() {
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                Trạng thái
+                Tên nguồn cụ thể (Chọn hoặc tự thêm mới)
               </label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value as JdStatus })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-              >
-                <option value="urgent">Gấp (Urgent)</option>
-                <option value="open">Đang tuyển</option>
-                <option value="on_hold">Tạm dừng</option>
-                <option value="closed">Đã đóng</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                Lĩnh vực
-              </label>
-              <input
-                value={form.domain}
-                onChange={(e) => setForm({ ...form, domain: e.target.value })}
-                placeholder="VD: Công nghệ, Kinh doanh, Marketing..."
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              <SmartCombobox
+                value={form.source_name}
+                onChange={(v) => setForm({ ...form, source_name: v })}
+                options={sources}
+                onAddOption={addSource}
+                placeholder="Chọn hoặc gõ tên nguồn mới..."
+                addLabel="Thêm nguồn mới"
               />
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
-                Ngành
+                Lĩnh vực (Xổ xuống chọn / Gõ gợi ý / Thêm mới)
               </label>
-              <input
+              <SmartCombobox
+                value={form.domain}
+                onChange={(v) => setForm({ ...form, domain: v })}
+                options={domains}
+                onAddOption={addDomain}
+                placeholder="Chọn hoặc gõ lĩnh vực..."
+                addLabel="Thêm lĩnh vực"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                Ngành (Xổ xuống chọn / Gõ gợi ý / Thêm mới)
+              </label>
+              <SmartCombobox
                 value={form.industry}
-                onChange={(e) => setForm({ ...form, industry: e.target.value })}
-                placeholder="VD: Fintech, SaaS, E-commerce..."
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                onChange={(v) => setForm({ ...form, industry: v })}
+                options={industries}
+                onAddOption={addIndustry}
+                placeholder="Chọn hoặc gõ ngành..."
+                addLabel="Thêm ngành"
               />
             </div>
 
@@ -515,6 +685,22 @@ export default function JdsPage() {
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                Trạng thái
+              </label>
+              <select
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value as JdStatus })}
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              >
+                <option value="urgent">Gấp (Urgent)</option>
+                <option value="open">Đang tuyển</option>
+                <option value="on_hold">Tạm dừng</option>
+                <option value="closed">Đã đóng</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
                 Mức lương hiển thị
               </label>
               <input
@@ -525,7 +711,7 @@ export default function JdsPage() {
               />
             </div>
 
-            <div>
+            <div className="md:col-span-2">
               <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
                 Link Google Docs gốc (nếu có)
               </label>
@@ -551,7 +737,6 @@ export default function JdsPage() {
             </div>
           </div>
 
-          {/* Blind JD Protection Block */}
           {form.source_type === "external" && (
             <div className="p-3.5 rounded-lg bg-purple-50/70 dark:bg-purple-950/25 border border-purple-200 dark:border-purple-900 space-y-2.5">
               <div className="flex items-center justify-between">
@@ -589,19 +774,18 @@ export default function JdsPage() {
               <input
                 value={form.internal_notes ?? ""}
                 onChange={(e) => setForm({ ...form, internal_notes: e.target.value })}
-                placeholder="Ghi chú nội bộ (phí dịch vụ, người liên hệ, lưu ý riêng — KHÔNG đưa vào bài đăng)"
+                placeholder="Ghi chú nội bộ (phí dịch vụ, người liên hệ — KHÔNG đưa vào bài đăng)"
                 className="w-full px-3 py-1.5 text-xs rounded-lg border border-purple-200 dark:border-purple-800 bg-white dark:bg-zinc-900"
               />
             </div>
           )}
 
-          {/* Google-Docs-style Document Body */}
           <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
               Nội dung JD chi tiết (Chuẩn văn bản Google Docs / Markdown)
             </label>
             <textarea
-              rows={12}
+              rows={11}
               value={form.content_markdown}
               onChange={(e) => setForm({ ...form, content_markdown: e.target.value })}
               placeholder="## Mô tả công việc&#10;- ...&#10;&#10;## Yêu cầu ứng viên&#10;- ...&#10;&#10;## Quyền lợi&#10;- ..."

@@ -2,6 +2,9 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import {
+  DEFAULT_DOMAINS,
+  DEFAULT_INDUSTRIES,
+  DEFAULT_SOURCES,
   SEED_CVS,
   SEED_FOLDERS,
   SEED_JDS,
@@ -24,12 +27,18 @@ interface WorkspaceState {
   cvs: CvEvaluation[];
   posts: SocialPost[];
   replies: ReplyTemplate[];
+  domains: string[];
+  industries: string[];
+  sources: string[];
 }
 
 interface WorkspaceContextValue extends WorkspaceState {
   hydrated: boolean;
   darkMode: boolean;
   toggleDarkMode: () => void;
+  addDomain: (name: string) => void;
+  addIndustry: (name: string) => void;
+  addSource: (name: string) => void;
   // JD CRUD
   addJd: (jd: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updated_at">) => JobDescription;
   updateJd: (id: string, patch: Partial<JobDescription>) => void;
@@ -80,6 +89,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     cvs: SEED_CVS,
     posts: SEED_POSTS,
     replies: SEED_REPLIES,
+    domains: DEFAULT_DOMAINS,
+    industries: DEFAULT_INDUSTRIES,
+    sources: DEFAULT_SOURCES,
   });
 
   useEffect(() => {
@@ -88,11 +100,21 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<WorkspaceState>;
         setState({
-          jds: parsed.jds ?? SEED_JDS,
+          jds: (parsed.jds ?? SEED_JDS).map((j) => ({
+            ...j,
+            source_name:
+              j.source_name ||
+              (j.source_type === "external"
+                ? "Google Sheet nguồn ngoài"
+                : "Công ty nội bộ"),
+          })),
           folders: parsed.folders ?? SEED_FOLDERS,
           cvs: parsed.cvs ?? SEED_CVS,
           posts: parsed.posts ?? SEED_POSTS,
           replies: parsed.replies ?? SEED_REPLIES,
+          domains: parsed.domains ?? DEFAULT_DOMAINS,
+          industries: parsed.industries ?? DEFAULT_INDUSTRIES,
+          sources: parsed.sources ?? DEFAULT_SOURCES,
         });
       }
       const savedTheme = localStorage.getItem("ai_recruiter_theme");
@@ -125,6 +147,31 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   };
 
   const nowIso = () => new Date().toISOString();
+
+  // Taxonomy helpers
+  const addDomain = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setState((s) =>
+      s.domains.includes(trimmed) ? s : { ...s, domains: [...s.domains, trimmed] }
+    );
+  };
+  const addIndustry = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setState((s) =>
+      s.industries.includes(trimmed)
+        ? s
+        : { ...s, industries: [...s.industries, trimmed] }
+    );
+  };
+  const addSource = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setState((s) =>
+      s.sources.includes(trimmed) ? s : { ...s, sources: [...s.sources, trimmed] }
+    );
+  };
 
   // JD actions
   const addJd: WorkspaceContextValue["addJd"] = (input) => {
@@ -268,6 +315,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         hydrated,
         darkMode,
         toggleDarkMode,
+        addDomain,
+        addIndustry,
+        addSource,
         addJd,
         updateJd,
         softDeleteJd,

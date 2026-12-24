@@ -2,11 +2,14 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Check,
+  CheckCircle2,
   Copy,
   Plus,
   RotateCcw,
   Save,
+  Search,
   Sparkles,
   Trash2,
   Wand2,
@@ -28,24 +31,49 @@ const ANGLE_LABEL: Record<PostAngle, string> = {
   storytelling: "Kể chuyện (Storytelling)",
 };
 
+const QUICK_POST_REQS = [
+  "Cần đi làm ngay trong tháng",
+  "Không ghi mức lương cứng (ghi Thỏa thuận)",
+  "Giọng văn tự nhiên, gần gũi Gen Z",
+  "Kêu gọi gửi CV qua Inbox / Zalo",
+  "Nhấn mạnh làm Hybrid / Linh hoạt",
+];
+
 export default function PostsPage() {
   const { jds, posts, addPost, updatePost, softDeletePost } = useWorkspace();
   const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
   const activePosts = useMemo(() => posts.filter((p) => !p.deleted_at), [posts]);
 
-  // Generator state
+  // Generator state + custom requirements
   const [genJdId, setGenJdId] = useState(activeJds[0]?.id ?? "");
   const [genPlatform, setGenPlatform] = useState<SocialPlatform>("threads");
   const [genAngle, setGenAngle] = useState<PostAngle>("storytelling");
+  const [customReq, setCustomReq] = useState("");
   const [generating, setGenerating] = useState(false);
 
-  // Selected post for edit & AI optimize
+  // List filter
+  const [search, setSearch] = useState("");
+  const [platformFilter, setPlatformFilter] = useState<string>("all");
+
+  const filteredPosts = useMemo(() => {
+    return activePosts.filter((p) => {
+      if (platformFilter !== "all" && p.platform !== platformFilter) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        if (!`${p.title} ${p.content}`.toLowerCase().includes(q)) return false;
+      }
+      return true;
+    });
+  }, [activePosts, platformFilter, search]);
+
+  // Selected post
   const [selectedId, setSelectedId] = useState<string | null>(
     activePosts[0]?.id ?? null
   );
   const selectedPost: SocialPost | null = useMemo(
-    () => activePosts.find((p) => p.id === selectedId) ?? activePosts[0] ?? null,
-    [activePosts, selectedId]
+    () =>
+      filteredPosts.find((p) => p.id === selectedId) ?? filteredPosts[0] ?? null,
+    [filteredPosts, selectedId]
   );
 
   const [editTitle, setEditTitle] = useState("");
@@ -53,7 +81,7 @@ export default function PostsPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // AI Optimize Before/After state
+  // AI Optimize Before/After
   const [optInstruction, setOptInstruction] = useState(
     "Viết cuốn hơn, câu mở đầu ấn tượng hơn và tối ưu tương tác"
   );
@@ -68,6 +96,29 @@ export default function PostsPage() {
     }
   }, [selectedPost?.id]);
 
+  // Live SEO & Platform Algorithm Check
+  const seoCheck = useMemo(() => {
+    if (!selectedPost) return null;
+    const chars = editContent.length;
+    const hasRawLink = /https?:\/\//i.test(editContent);
+    const warnings: string[] = [];
+    if (
+      (selectedPost.platform === "facebook_wall" ||
+        selectedPost.platform === "facebook_group") &&
+      hasRawLink
+    ) {
+      warnings.push(
+        "Bài Facebook có chứa link trực tiếp (dễ bị bóp tương tác — nên để link ở comment đầu)."
+      );
+    }
+    if (selectedPost.platform === "threads" && chars > 500) {
+      warnings.push(
+        `Threads tối ưu dưới 500 ký tự (hiện tại ${chars} ký tự — nên bấm AI Tối ưu để rút gọn).`
+      );
+    }
+    return { chars, warnings };
+  }, [editContent, selectedPost]);
+
   const handleGenerate = async () => {
     const jd = activeJds.find((j) => j.id === genJdId) ?? activeJds[0];
     if (!jd) {
@@ -80,7 +131,12 @@ export default function PostsPage() {
       const res = await fetch("/api/ai/social-post", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jd, platform: genPlatform, angle: genAngle }),
+        body: JSON.stringify({
+          jd,
+          platform: genPlatform,
+          angle: genAngle,
+          customRequirements: customReq,
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Lỗi sinh bài đăng");
@@ -97,8 +153,8 @@ export default function PostsPage() {
       setSelectedId(created.id);
       setStatusMsg(
         jd.source_type === "external" && jd.is_blind
-          ? "Đã tạo bài đăng & tự động ẩn tên công ty đối tác (Blind JD)!"
-          : "Đã tạo và lưu bài đăng mới vào Kho!"
+          ? "Đã tạo bài chuẩn SEO (áp dụng yêu cầu riêng & tự ẩn tên công ty đối tác)!"
+          : "Đã tạo bài chuẩn SEO theo yêu cầu của bạn & lưu vào Kho!"
       );
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Lỗi AI");
@@ -143,10 +199,10 @@ export default function PostsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-            Kho Bài đăng MXH & AI Tối ưu
+            Kho Bài đăng MXH & AI Soạn chuẩn SEO
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400">
-            Lưu trữ bài đăng Threads, Facebook, LinkedIn để mở copy bất cứ lúc nào. Hỗ trợ Sửa, Xóa & AI Tối ưu hóa (So sánh Trước/Sau).
+            Chọn JD + thêm yêu cầu riêng để AI viết bài chuẩn SEO, lưu kho mở copy bất kỳ lúc nào, kèm kiểm tra thuật toán & AI Tối ưu.
           </p>
         </div>
         <button
@@ -169,10 +225,10 @@ export default function PostsPage() {
         </button>
       </div>
 
-      {/* AI Generator Bar */}
+      {/* AI Generator Bar with Custom Requirements */}
       <div className="p-4 rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 space-y-3">
         <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          AI Viết bài từ Kho JD (Tự bảo vệ Blind JD nguồn ngoài)
+          AI Soạn bài từ Kho JD (Chuẩn SEO + Yêu cầu riêng của bạn)
         </div>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
           <select
@@ -211,9 +267,37 @@ export default function PostsPage() {
             className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium disabled:opacity-50 cursor-pointer"
           >
             <Sparkles className="w-4 h-4" />
-            {generating ? "AI đang viết..." : "Sinh bài & Lưu Kho"}
+            {generating ? "AI đang soạn..." : "Soạn bài & Lưu Kho"}
           </button>
         </div>
+
+        {/* Custom requirements input + quick chips */}
+        <div className="space-y-2">
+          <textarea
+            rows={2}
+            value={customReq}
+            onChange={(e) => setCustomReq(e.target.value)}
+            placeholder="Thêm yêu cầu riêng cần có trong bài đăng (VD: Nhấn mạnh đi làm ngay, không yêu cầu tiếng Anh, gửi CV qua Zalo 090xxx, không để mức lương cứng...)"
+            className="w-full p-2.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50/60 dark:bg-zinc-900"
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_POST_REQS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() =>
+                  setCustomReq((prev) =>
+                    prev.trim() ? `${prev.trim()}; ${chip}` : chip
+                  )
+                }
+                className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-[#2563EB] dark:bg-zinc-800 dark:hover:bg-blue-950/50 text-slate-600 dark:text-zinc-300 transition-colors cursor-pointer"
+              >
+                + {chip}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {statusMsg && (
           <div className="text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 px-3 py-2 rounded-lg">
             {statusMsg}
@@ -223,33 +307,57 @@ export default function PostsPage() {
 
       {/* Saved Posts Split View */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-4 space-y-2.5 max-h-[70vh] overflow-y-auto pr-1">
-          {activePosts.map((p) => {
-            const active = selectedPost?.id === p.id;
-            return (
-              <div
-                key={p.id}
-                onClick={() => setSelectedId(p.id)}
-                className={`p-3.5 rounded-xl border cursor-pointer transition-colors ${
-                  active
-                    ? "bg-blue-50/70 border-blue-400 dark:bg-blue-950/30 dark:border-blue-700"
-                    : "bg-white dark:bg-[#111113] border-slate-200 dark:border-zinc-800 hover:border-slate-300"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="font-semibold text-sm text-slate-900 dark:text-zinc-100 line-clamp-1">
-                    {p.title}
+        <div className="lg:col-span-4 space-y-2.5">
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm bài đã lưu..."
+                className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              />
+            </div>
+            <select
+              value={platformFilter}
+              onChange={(e) => setPlatformFilter(e.target.value)}
+              className="px-2 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            >
+              <option value="all">Tất cả kênh</option>
+              {Object.entries(PLATFORM_LABEL).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-2.5 max-h-[65vh] overflow-y-auto pr-1">
+            {filteredPosts.map((p) => {
+              const active = selectedPost?.id === p.id;
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => setSelectedId(p.id)}
+                  className={`p-3.5 rounded-xl border cursor-pointer transition-colors ${
+                    active
+                      ? "bg-blue-50/70 border-blue-400 dark:bg-blue-950/30 dark:border-blue-700"
+                      : "bg-white dark:bg-[#111113] border-slate-200 dark:border-zinc-800 hover:border-slate-300"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-semibold text-sm text-slate-900 dark:text-zinc-100 line-clamp-1">
+                      {p.title}
+                    </div>
+                    <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300">
+                      {PLATFORM_LABEL[p.platform]}
+                    </span>
                   </div>
-                  <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300">
-                    {PLATFORM_LABEL[p.platform]}
-                  </span>
+                  <p className="mt-1.5 text-xs text-slate-500 dark:text-zinc-400 line-clamp-2">
+                    {p.content || "(Trống)"}
+                  </p>
                 </div>
-                <p className="mt-1.5 text-xs text-slate-500 dark:text-zinc-400 line-clamp-2">
-                  {p.content || "(Trống)"}
-                </p>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
 
         <div className="lg:col-span-8 rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 p-5 space-y-4">
@@ -332,6 +440,25 @@ export default function PostsPage() {
                 className="w-full p-3.5 text-sm leading-relaxed rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/70"
               />
 
+              {/* Live SEO & Platform Algorithm Check */}
+              {seoCheck && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-zinc-900 text-xs">
+                  <span className="text-slate-500">
+                    Độ dài: <strong>{seoCheck.chars}</strong> ký tự • Kênh:{" "}
+                    <strong>{PLATFORM_LABEL[selectedPost.platform]}</strong>
+                  </span>
+                  {seoCheck.warnings.length === 0 ? (
+                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Đạt chuẩn hiển thị nền tảng
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
+                      <AlertTriangle className="w-3.5 h-3.5" /> {seoCheck.warnings[0]}
+                    </span>
+                  )}
+                </div>
+              )}
+
               {/* AI Optimize Box */}
               <div className="p-3.5 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200 dark:border-indigo-900 space-y-3">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-900 dark:text-indigo-200">
@@ -354,7 +481,6 @@ export default function PostsPage() {
                   </button>
                 </div>
 
-                {/* Before / After Comparison */}
                 {optimizedPreview && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-indigo-200 dark:border-indigo-800">
                     <div className="p-3 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
