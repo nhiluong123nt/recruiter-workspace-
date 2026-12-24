@@ -23,6 +23,16 @@ export type CvStage =
 
 export type ProbationStatus = "none" | "in_probation" | "passed" | "failed";
 
+export interface InterviewScorecard {
+  technical: number; // 1-5
+  attitude: number; // 1-5
+  communication: number; // 1-5
+  culture_fit: number; // 1-5
+  result: "pending" | "pass" | "consider" | "fail";
+  agreed_salary: string | null;
+  interviewer_notes: string | null;
+}
+
 export interface SuggestedOtherJd {
   jd_id: string;
   jd_title: string;
@@ -128,6 +138,7 @@ export interface CvEvaluation {
   probation_start_date?: string | null;
   probation_days?: number | null;
   probation_status?: ProbationStatus;
+  interview_scorecard?: InterviewScorecard | null;
   recruiter_notes: string | null;
   archived_at?: string | null;
   archive_reason?: string | null;

@@ -78,6 +78,9 @@ interface WorkspaceContextValue extends WorkspaceState {
   softDeleteReply: (id: string) => void;
   restoreReply: (id: string) => void;
   purgeReply: (id: string) => void;
+  // Backup & Restore JSON
+  exportBackupJson: () => string;
+  importBackupJson: (rawJson: string) => { ok: boolean; error?: string };
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -368,6 +371,42 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const purgeReply = (id: string) =>
     setState((s) => ({ ...s, replies: s.replies.filter((r) => r.id !== id) }));
 
+  // Backup & Restore
+  const exportBackupJson = () =>
+    JSON.stringify(
+      {
+        version: "1.0",
+        exported_at: nowIso(),
+        data: state,
+      },
+      null,
+      2
+    );
+
+  const importBackupJson = (rawJson: string) => {
+    try {
+      const parsed = JSON.parse(rawJson) as { data?: Partial<WorkspaceState> };
+      const d = parsed.data ?? (parsed as Partial<WorkspaceState>);
+      if (!Array.isArray(d.jds) || !Array.isArray(d.cvs)) {
+        return { ok: false, error: "File JSON không đúng định dạng sao lưu RecruitApp." };
+      }
+      setState({
+        jds: d.jds ?? SEED_JDS,
+        folders: d.folders ?? SEED_FOLDERS,
+        cvs: d.cvs ?? SEED_CVS,
+        posts: d.posts ?? SEED_POSTS,
+        replies: d.replies ?? SEED_REPLIES,
+        events: d.events ?? SEED_EVENTS,
+        domains: d.domains ?? DEFAULT_DOMAINS,
+        industries: d.industries ?? DEFAULT_INDUSTRIES,
+        sources: d.sources ?? DEFAULT_SOURCES,
+      });
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Không thể đọc file JSON. Vui lòng kiểm tra lại file sao lưu." };
+    }
+  };
+
   return (
     <WorkspaceContext.Provider
       value={{
@@ -409,6 +448,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         softDeleteReply,
         restoreReply,
         purgeReply,
+        exportBackupJson,
+        importBackupJson,
       }}
     >
       {children}

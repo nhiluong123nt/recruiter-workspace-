@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   CalendarClock,
   FilePlus2,
   Mail,
@@ -60,6 +61,72 @@ export default function DashboardPage() {
   const talentPoolCount = activeCvs.filter((c) => c.is_talent_pool).length;
   const totalCv = Math.max(activeCvs.length, 1);
 
+  // Smart Alerts (Nhắc việc thông minh)
+  const smartAlerts = useMemo(() => {
+    const alerts: { id: string; text: string; href: string; tone: "warn" | "urgent" }[] = [];
+    const nowMs = Date.now();
+
+    // 1. Nhân sự thử việc còn <= 7 ngày hoặc quá hạn đánh giá
+    for (const cv of activeCvs) {
+      if (
+        (cv.stage === "probation" || cv.probation_status === "in_probation") &&
+        cv.probation_start_date
+      ) {
+        const days = cv.probation_days ?? 60;
+        const endMs =
+          new Date(cv.probation_start_date).getTime() + days * 24 * 60 * 60 * 1000;
+        const remain = Math.ceil((endMs - nowMs) / (1000 * 60 * 60 * 24));
+        if (remain <= 7) {
+          alerts.push({
+            id: `prob-${cv.id}`,
+            text:
+              remain > 0
+                ? `Thử việc: ${cv.candidate_name || cv.cv_file_name} còn ${remain} ngày đến hạn đánh giá chính thức.`
+                : `Thử việc: ${cv.candidate_name || cv.cv_file_name} đã đến hạn đánh giá chính thức!`,
+            href: "/reports",
+            tone: remain <= 0 ? "urgent" : "warn",
+          });
+        }
+      }
+
+      // 2. Ứng viên gửi Offer > 3 ngày chưa phản hồi
+      if (cv.stage === "offer") {
+        const daysSince = Math.floor(
+          (nowMs - new Date(cv.updated_at).getTime()) / (1000 * 60 * 60 * 24)
+        );
+        if (daysSince >= 3) {
+          alerts.push({
+            id: `offer-${cv.id}`,
+            text: `Offer: ${cv.candidate_name || cv.cv_file_name} đã gửi Offer ${daysSince} ngày chưa phản hồi — cần follow-up.`,
+            href: `/replies?cvId=${cv.id}`,
+            tone: "warn",
+          });
+        }
+      }
+    }
+
+    // 3. JD đang mở sắp đến hạn (<= 5 ngày) hoặc quá hạn
+    for (const jd of activeJds) {
+      if (jd.status !== "closed" && jd.deadline) {
+        const remain = Math.ceil(
+          (new Date(jd.deadline).getTime() - nowMs) / (1000 * 60 * 60 * 24)
+        );
+        if (remain <= 5) {
+          alerts.push({
+            id: `jd-${jd.id}`,
+            text:
+              remain >= 0
+                ? `JD "${jd.title}" còn ${remain} ngày đến hạn tuyển.`
+                : `JD "${jd.title}" đã quá hạn tuyển ${Math.abs(remain)} ngày.`,
+            href: "/jds",
+            tone: remain < 0 ? "urgent" : "warn",
+          });
+        }
+      }
+    }
+    return alerts;
+  }, [activeCvs, activeJds]);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -87,6 +154,27 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {/* Smart Alerts Banner (only visible when there is an alert) */}
+      {smartAlerts.length > 0 && (
+        <div className="rounded-2xl bg-[#FCE2DC]/60 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 p-4 space-y-2">
+          <div className="text-xs font-bold text-[#6B2618] dark:text-amber-300 flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4" />
+            Nhắc việc quan trọng ({smartAlerts.length})
+          </div>
+          <div className="space-y-1.5">
+            {smartAlerts.slice(0, 4).map((a) => (
+              <Link
+                key={a.id}
+                href={a.href}
+                className="block text-xs font-medium text-[#111111] dark:text-zinc-200 hover:underline"
+              >
+                • {a.text}
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Dribbble 2-Column Bento Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

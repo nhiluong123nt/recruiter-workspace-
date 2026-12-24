@@ -9,6 +9,7 @@ import {
   Bell,
   Briefcase,
   CalendarClock,
+  Download,
   FileText,
   FolderKanban,
   Image as ImageIcon,
@@ -19,12 +20,22 @@ import {
   Share2,
   Sun,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { useWorkspace } from "@/lib/store";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { jds, cvs, events, darkMode, toggleDarkMode } = useWorkspace();
+  const {
+    jds,
+    cvs,
+    events,
+    darkMode,
+    toggleDarkMode,
+    exportBackupJson,
+    importBackupJson,
+  } = useWorkspace();
+  const [backupNotice, setBackupNotice] = React.useState<string | null>(null);
 
   if (pathname === "/login") {
     return <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#09090B]">{children}</div>;
@@ -131,21 +142,58 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-4 space-y-2.5">
-          <div className="p-3.5 rounded-2xl bg-[#ECEBFF]/70 dark:bg-[#6C63FF]/15 space-y-2">
-            <div className="text-xs font-semibold text-[#111111] dark:text-zinc-100">
-              Báo cáo tuyển dụng
-            </div>
-            <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-relaxed">
-              Xem phễu chuyển đổi CV & hiệu suất Threads / FB / LinkedIn.
-            </p>
-            <Link
-              href="/reports"
-              className="block text-center py-1.5 rounded-full bg-[#6C63FF] hover:bg-[#5B5CE6] text-white text-xs font-medium transition-colors"
+        <div className="p-4 space-y-2">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const json = exportBackupJson();
+                const blob = new Blob([json], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `recruitapp_backup_${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                setBackupNotice("Đã tải file sao lưu JSON!");
+                setTimeout(() => setBackupNotice(null), 2500);
+              }}
+              className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-medium bg-[#F7F8FA] dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 hover:border-slate-300 cursor-pointer"
+              title="Sao lưu toàn bộ dữ liệu ra file JSON"
             >
-              Mở Báo cáo
-            </Link>
+              <Download className="w-3 h-3 text-[#5B5CE6]" /> Sao lưu
+            </button>
+            <label
+              className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-medium bg-[#F7F8FA] dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 hover:border-slate-300 cursor-pointer"
+              title="Khôi phục dữ liệu từ file JSON"
+            >
+              <Upload className="w-3 h-3 text-[#5B5CE6]" /> Khôi phục
+              <input
+                type="file"
+                accept=".json"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const res = importBackupJson(String(reader.result ?? ""));
+                    setBackupNotice(
+                      res.ok ? "Đã khôi phục dữ liệu!" : res.error || "Lỗi file"
+                    );
+                    setTimeout(() => setBackupNotice(null), 3000);
+                  };
+                  reader.readAsText(file, "utf-8");
+                  e.target.value = "";
+                }}
+                className="hidden"
+              />
+            </label>
           </div>
+          {backupNotice && (
+            <div className="text-[10px] text-center font-medium text-[#5B5CE6]">
+              {backupNotice}
+            </div>
+          )}
 
           <button
             type="button"

@@ -6,7 +6,9 @@ import {
   Archive,
   Briefcase,
   Building2,
+  Check,
   CheckCircle2,
+  ClipboardCopy,
   Download,
   Folder,
   FolderPlus,
@@ -14,6 +16,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Star,
   Trash2,
   UploadCloud,
   X,
@@ -102,7 +105,9 @@ export default function CvsPage() {
   const [uploadFolderId, setUploadFolderId] = useState<string>("");
   const [uploadSource, setUploadSource] = useState<string>("");
   const [evaluating, setEvaluating] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<string | null>(null);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
+  const [pitchCopied, setPitchCopied] = useState(false);
 
   // Edit / Inspect CV modal
   const [editingCv, setEditingCv] = useState<CvEvaluation | null>(null);
@@ -176,8 +181,8 @@ export default function CvsPage() {
   }, [scopedCvs, verdictFilter, minScore, dateFrom, stageFilter, sourceFilter]);
 
   const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     const targetJd = activeJds.find((j) => j.id === uploadJdId) ?? activeJds[0];
     if (!targetJd) {
       setUploadMsg("Bạn cần tạo ít nhất 1 JD trong Kho JD trước khi chấm CV.");
@@ -186,79 +191,136 @@ export default function CvsPage() {
 
     setEvaluating(true);
     setUploadMsg(null);
+    setDuplicateAlert(null);
+
+    const otherOpenJds = activeJds
+      .filter((j) => j.id !== targetJd.id && j.status !== "closed")
+      .map((j) => ({
+        id: j.id,
+        title: j.title,
+        domain: j.domain,
+        industry: j.industry,
+        experience_level: j.experience_level,
+        location: j.location,
+      }));
+
+    let lastCreated: CvEvaluation | null = null;
+    let successCount = 0;
+    const dupMessages: string[] = [];
+
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("jd", JSON.stringify(targetJd));
-      const otherOpenJds = activeJds
-        .filter((j) => j.id !== targetJd.id && j.status !== "closed")
-        .map((j) => ({
-          id: j.id,
-          title: j.title,
-          domain: j.domain,
-          industry: j.industry,
-          experience_level: j.experience_level,
-          location: j.location,
-        }));
-      fd.append("otherJds", JSON.stringify(otherOpenJds));
-
-      const res = await fetch("/api/ai/evaluate-cv", { method: "POST", body: fd });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Lỗi chấm CV");
-
-      const d = json.data;
-      // Check trùng CV theo SĐT hoặc Email (Lark ATS 5.1)
-      const normPhone = (d.candidate_phone ?? "").replace(/\s+/g, "").toLowerCase();
-      const normEmail = (d.candidate_email ?? "").trim().toLowerCase();
-      const dup = activeCvs.find((existing) => {
-        const ep = (existing.candidate_phone ?? "").replace(/\s+/g, "").toLowerCase();
-        const ee = (existing.candidate_email ?? "").trim().toLowerCase();
-        return (normPhone && ep && normPhone === ep) || (normEmail && ee && normEmail === ee);
-      });
-      if (dup) {
-        const dupJd = jdMap.get(dup.jd_id)?.title || "JD khác";
-        setDuplicateAlert(
-          `⚠️ Cảnh báo trùng hồ sơ: Ứng viên "${dup.candidate_name || dup.cv_file_name}" (${dup.applicant_code || "UV"}) đã từng nộp cho "${dupJd}" ngày ${new Date(dup.created_at).toLocaleDateString("vi-VN")} (Kết quả: ${VERDICT_META[dup.verdict].label} — ${dup.match_score}%).`
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setBatchProgress(
+          files.length > 1
+            ? `Đang chấm ${i + 1}/${files.length}: ${file.name}...`
+            : `AI đang chấm: ${file.name}...`
         );
-      } else {
-        setDuplicateAlert(null);
+
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("jd", JSON.stringify(targetJd));
+        fd.append("otherJds", JSON.stringify(otherOpenJds));
+
+        const res = await fetch("/api/ai/evaluate-cv", { method: "POST", body: fd });
+        const json = await res.json();
+        if (!res.ok) throw new Error(`${file.name}: ${json.error || "Lỗi chấm CV"}`);
+
+        const d = json.data;
+        const normPhone = (d.candidate_phone ?? "").replace(/\s+/g, "").toLowerCase();
+        const normEmail = (d.candidate_email ?? "").trim().toLowerCase();
+        const dup = activeCvs.find((existing) => {
+          const ep = (existing.candidate_phone ?? "").replace(/\s+/g, "").toLowerCase();
+          const ee = (existing.candidate_email ?? "").trim().toLowerCase();
+          return (
+            (normPhone && ep && normPhone === ep) ||
+            (normEmail && ee && normEmail === ee)
+          );
+        });
+        if (dup) {
+          const dupJd = jdMap.get(dup.jd_id)?.title || "JD khác";
+          dupMessages.push(
+            `⚠️ Trùng hồ sơ: "${dup.candidate_name || dup.cv_file_name}" từng nộp "${dupJd}" (${VERDICT_META[dup.verdict].label} — ${dup.match_score}%).`
+          );
+        }
+
+        lastCreated = addCv({
+          jd_id: targetJd.id,
+          folder_id: uploadFolderId || null,
+          candidate_name: d.candidate_name ?? null,
+          birth_year: d.birth_year ?? null,
+          age: d.age ?? null,
+          candidate_phone: d.candidate_phone ?? null,
+          candidate_email: d.candidate_email ?? null,
+          living_location: d.living_location ?? null,
+          expected_salary: d.expected_salary ?? null,
+          candidate_source: uploadSource.trim() || null,
+          experience_summary: d.experience_summary ?? null,
+          cv_file_name: file.name,
+          verdict: d.verdict ?? "review",
+          match_score: d.match_score ?? 0,
+          matched_criteria: d.matched_criteria ?? [],
+          missing_criteria: d.missing_criteria ?? [],
+          red_flags: d.red_flags ?? [],
+          summary: d.summary ?? "",
+          suggested_questions: d.suggested_questions ?? [],
+          suggested_other_jds: d.suggested_other_jds ?? [],
+          stage: "new",
+          probation_status: "none",
+          recruiter_notes: null,
+        });
+        successCount += 1;
       }
 
-      const created = addCv({
-        jd_id: targetJd.id,
-        folder_id: uploadFolderId || null,
-        candidate_name: d.candidate_name ?? null,
-        birth_year: d.birth_year ?? null,
-        age: d.age ?? null,
-        candidate_phone: d.candidate_phone ?? null,
-        candidate_email: d.candidate_email ?? null,
-        living_location: d.living_location ?? null,
-        expected_salary: d.expected_salary ?? null,
-        candidate_source: uploadSource.trim() || null,
-        experience_summary: d.experience_summary ?? null,
-        cv_file_name: file.name,
-        verdict: d.verdict ?? "review",
-        match_score: d.match_score ?? 0,
-        matched_criteria: d.matched_criteria ?? [],
-        missing_criteria: d.missing_criteria ?? [],
-        red_flags: d.red_flags ?? [],
-        summary: d.summary ?? "",
-        suggested_questions: d.suggested_questions ?? [],
-        suggested_other_jds: d.suggested_other_jds ?? [],
-        stage: "new",
-        probation_status: "none",
-        recruiter_notes: null,
-      });
-      setEditingCv(created);
+      if (dupMessages.length > 0) setDuplicateAlert(dupMessages.join(" | "));
+      if (files.length === 1 && lastCreated) {
+        setEditingCv(lastCreated);
+      }
       setUploadMsg(
-        `Đã chấm xong "${file.name}" (${created.match_score}%). Các mục CV không ghi được để trống để bạn nhập tay.`
+        files.length > 1
+          ? `Đã chấm hàng loạt xong ${successCount}/${files.length} CV! Các mục CV không ghi được để trống để bạn nhập tay.`
+          : `Đã chấm xong "${files[0].name}" (${lastCreated?.match_score ?? 0}%). Các mục CV không ghi được để trống để bạn nhập tay.`
       );
     } catch (err) {
       setUploadMsg(err instanceof Error ? err.message : "Lỗi upload CV");
     } finally {
       setEvaluating(false);
+      setBatchProgress(null);
       e.target.value = "";
     }
+  };
+
+  const handleCopyCandidatePitch = async (cv: CvEvaluation) => {
+    const jd = jdMap.get(cv.jd_id);
+    const sc = cv.interview_scorecard;
+    const avgScore = sc
+      ? ((sc.technical + sc.attitude + sc.communication + sc.culture_fit) / 4).toFixed(1)
+      : null;
+
+    const lines = [
+      `GIỚI THIỆU ỨNG VIÊN — ${jd?.title || "Vị trí tuyển dụng"}`,
+      `• Mã hồ sơ: ${cv.applicant_code || "UV"}`,
+      `• Họ tên: ${cv.candidate_name || "(Chưa cập nhật)"}`,
+      cv.birth_year || cv.age
+        ? `• Năm sinh / Tuổi: ${cv.birth_year ?? "—"} (${cv.age ?? "—"} tuổi)`
+        : null,
+      cv.experience_summary ? `• Kinh nghiệm: ${cv.experience_summary}` : null,
+      cv.living_location ? `• Khu vực sống: ${cv.living_location}` : null,
+      cv.expected_salary ? `• Mức lương mong muốn: ${cv.expected_salary}` : null,
+      `• Đánh giá hồ sơ (AI): ${cv.match_score}% (${VERDICT_META[cv.verdict].label})`,
+      cv.matched_criteria.length > 0
+        ? `• Điểm mạnh khớp JD:\n  - ${cv.matched_criteria.join("\n  - ")}`
+        : null,
+      cv.summary ? `• Tóm tắt nhanh: ${cv.summary}` : null,
+      sc && sc.result !== "pending"
+        ? `• Kết quả phỏng vấn: ${avgScore}/5.0 (${sc.result === "pass" ? "Đạt PV" : sc.result === "consider" ? "Cân nhắc" : "Chưa đạt"})${sc.agreed_salary ? ` — Lương đề xuất: ${sc.agreed_salary}` : ""}`
+        : null,
+      cv.recruiter_notes ? `• Ghi chú HR: ${cv.recruiter_notes}` : null,
+    ].filter(Boolean);
+
+    await navigator.clipboard.writeText(lines.join("\n"));
+    setPitchCopied(true);
+    setTimeout(() => setPitchCopied(false), 1800);
   };
 
   const handleExportCsv = () => {
@@ -347,12 +409,13 @@ export default function CvsPage() {
             placeholder="Nguồn ứng viên (Threads, FB, LinkedIn...)"
             className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
           />
-          <label className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium cursor-pointer">
+          <label className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-[#111111] dark:bg-[#6C63FF] hover:opacity-90 text-white text-xs font-semibold cursor-pointer">
             <UploadCloud className="w-4 h-4" />
-            {evaluating ? "AI đang chấm..." : "Chọn file CV & Chấm"}
+            {evaluating ? batchProgress || "AI đang chấm..." : "Chọn 1 hoặc nhiều CV & Chấm"}
             <input
               type="file"
               accept=".pdf,.docx"
+              multiple
               disabled={evaluating}
               onChange={handleUploadFile}
               className="hidden"
@@ -858,10 +921,25 @@ export default function CvsPage() {
                   File: {editingCv.cv_file_name} • Điểm AI: <strong>{editingCv.match_score}%</strong>
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCopyCandidatePitch(editingCv)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#ECEBFF] text-[#5B5CE6] hover:bg-[#6C63FF] hover:text-white transition-colors cursor-pointer"
+                >
+                  {pitchCopied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" /> Đã Copy Pitch!
+                    </>
+                  ) : (
+                    <>
+                      <ClipboardCopy className="w-3.5 h-3.5" /> Copy gửi Sếp / Đối tác
+                    </>
+                  )}
+                </button>
                 <Link
                   href={`/replies?cvId=${editingCv.id}`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
                 >
                   <MessageSquareText className="w-3.5 h-3.5" /> Phản hồi ứng viên
                 </Link>
@@ -1093,6 +1171,126 @@ export default function CvsPage() {
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Interview Scorecard (Phiếu đánh giá sau Phỏng vấn) */}
+            <div className="p-4 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                  <Star className="w-3.5 h-3.5 text-amber-500" />
+                  Phiếu Đánh giá sau Phỏng vấn (Thang 1–5)
+                </span>
+                {editingCv.interview_scorecard && (
+                  <span className="font-bold text-amber-800 dark:text-amber-300">
+                    TB:{" "}
+                    {(
+                      (editingCv.interview_scorecard.technical +
+                        editingCv.interview_scorecard.attitude +
+                        editingCv.interview_scorecard.communication +
+                        editingCv.interview_scorecard.culture_fit) /
+                      4
+                    ).toFixed(1)}
+                    /5.0
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {(
+                  [
+                    { key: "technical", label: "Chuyên môn" },
+                    { key: "attitude", label: "Thái độ" },
+                    { key: "communication", label: "Giao tiếp" },
+                    { key: "culture_fit", label: "Hợp văn hóa" },
+                  ] as const
+                ).map((item) => {
+                  const sc = editingCv.interview_scorecard ?? {
+                    technical: 3,
+                    attitude: 3,
+                    communication: 3,
+                    culture_fit: 3,
+                    result: "pending" as const,
+                    agreed_salary: null,
+                    interviewer_notes: null,
+                  };
+                  return (
+                    <div key={item.key}>
+                      <label className="block text-slate-600 dark:text-zinc-400 mb-1">
+                        {item.label} (1-5)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={5}
+                        value={sc[item.key]}
+                        onChange={(e) =>
+                          setEditingCv({
+                            ...editingCv,
+                            interview_scorecard: {
+                              ...sc,
+                              [item.key]: Math.min(5, Math.max(1, Number(e.target.value) || 1)),
+                            },
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-zinc-900"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <select
+                  value={editingCv.interview_scorecard?.result ?? "pending"}
+                  onChange={(e) => {
+                    const sc = editingCv.interview_scorecard ?? {
+                      technical: 3,
+                      attitude: 3,
+                      communication: 3,
+                      culture_fit: 3,
+                      result: "pending" as const,
+                      agreed_salary: null,
+                      interviewer_notes: null,
+                    };
+                    setEditingCv({
+                      ...editingCv,
+                      interview_scorecard: {
+                        ...sc,
+                        result: e.target.value as "pending" | "pass" | "consider" | "fail",
+                      },
+                    });
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-zinc-900"
+                >
+                  <option value="pending">Kết luận PV: Chưa phỏng vấn</option>
+                  <option value="pass">Kết luận PV: Đạt phỏng vấn</option>
+                  <option value="consider">Kết luận PV: Cân nhắc thêm</option>
+                  <option value="fail">Kết luận PV: Không đạt phỏng vấn</option>
+                </select>
+                <input
+                  value={editingCv.interview_scorecard?.agreed_salary ?? ""}
+                  onChange={(e) => {
+                    const sc = editingCv.interview_scorecard ?? {
+                      technical: 3,
+                      attitude: 3,
+                      communication: 3,
+                      culture_fit: 3,
+                      result: "pending" as const,
+                      agreed_salary: null,
+                      interviewer_notes: null,
+                    };
+                    setEditingCv({
+                      ...editingCv,
+                      interview_scorecard: {
+                        ...sc,
+                        agreed_salary: e.target.value || null,
+                      },
+                    });
+                  }}
+                  placeholder="Mức lương chốt / đề xuất sau PV (nếu có)"
+                  className="px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-zinc-900"
+                />
+              </div>
             </div>
 
             {/* Probation Tracking Fields */}
