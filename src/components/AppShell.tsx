@@ -23,35 +23,54 @@ import { useWorkspace } from "@/lib/store";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { jds, cvs, posts, replies, folders, events, darkMode, toggleDarkMode } =
-    useWorkspace();
+  const { jds, cvs, events, darkMode, toggleDarkMode } = useWorkspace();
 
-  const activeJds = jds.filter((x) => !x.deleted_at).length;
-  const activeCvs = cvs.filter((x) => !x.deleted_at && !x.archived_at).length;
-  const archivedCvs = cvs.filter((x) => !x.deleted_at && Boolean(x.archived_at)).length;
-  const activePosts = posts.filter((x) => !x.deleted_at).length;
-  const activeReplies = replies.filter((x) => !x.deleted_at).length;
+  const urgentJdIds = new Set(
+    jds.filter((x) => !x.deleted_at && x.status === "urgent").map((x) => x.id)
+  );
+  const urgentJdsCount = urgentJdIds.size;
+  const urgentCvsCount = cvs.filter(
+    (c) =>
+      !c.deleted_at &&
+      !c.archived_at &&
+      c.stage === "new" &&
+      urgentJdIds.has(c.jd_id)
+  ).length;
   const todayStr = new Date().toISOString().slice(0, 10);
   const todayEvents = events.filter(
     (e) => e.date === todayStr && e.status === "scheduled"
   ).length;
-  const trashCount =
-    jds.filter((x) => x.deleted_at).length +
-    cvs.filter((x) => x.deleted_at).length +
-    folders.filter((x) => x.deleted_at).length +
-    posts.filter((x) => x.deleted_at).length +
-    replies.filter((x) => x.deleted_at).length;
 
-  const navItems = [
-    { href: "/dashboard", label: "Tổng quan", icon: LayoutDashboard, count: null },
-    { href: "/jds", label: "Kho JD", icon: FileText, count: activeJds },
-    { href: "/cvs", label: "Ứng viên & CV", icon: FolderKanban, count: activeCvs },
-    { href: "/schedule", label: "Lịch & Thời gian", icon: CalendarClock, count: todayEvents },
-    { href: "/reports", label: "Báo cáo & Thống kê", icon: BarChart3, count: null },
-    { href: "/posts", label: "Kho Bài đăng MXH", icon: Share2, count: activePosts },
-    { href: "/replies", label: "Kho Trả lời", icon: MessageSquareText, count: activeReplies },
-    { href: "/archive", label: "Kho Lưu trữ CV", icon: Archive, count: archivedCvs },
-    { href: "/trash", label: "Thùng rác", icon: Trash2, count: trashCount },
+  const navItems: {
+    href: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: { text: string; tone: "urgent" | "today" } | null;
+  }[] = [
+    { href: "/dashboard", label: "Tổng quan", icon: LayoutDashboard },
+    {
+      href: "/jds",
+      label: "Kho JD",
+      icon: FileText,
+      badge: urgentJdsCount > 0 ? { text: `${urgentJdsCount} Gấp`, tone: "urgent" } : null,
+    },
+    {
+      href: "/cvs",
+      label: "Ứng viên & CV",
+      icon: FolderKanban,
+      badge: urgentCvsCount > 0 ? { text: `${urgentCvsCount} Gấp`, tone: "urgent" } : null,
+    },
+    {
+      href: "/schedule",
+      label: "Lịch & Thời gian",
+      icon: CalendarClock,
+      badge: todayEvents > 0 ? { text: `${todayEvents} Hôm nay`, tone: "today" } : null,
+    },
+    { href: "/reports", label: "Báo cáo & Thống kê", icon: BarChart3 },
+    { href: "/posts", label: "Kho Bài đăng MXH", icon: Share2 },
+    { href: "/replies", label: "Kho Trả lời", icon: MessageSquareText },
+    { href: "/archive", label: "Kho Lưu trữ CV", icon: Archive },
+    { href: "/trash", label: "Thùng rác", icon: Trash2 },
   ];
 
   return (
@@ -90,15 +109,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Icon className="w-4 h-4 shrink-0" />
                   <span>{item.label}</span>
                 </span>
-                {item.count !== null && item.count > 0 && (
+                {item.badge && (
                   <span
-                    className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
-                      active
-                        ? "bg-[#6C63FF] text-white"
-                        : "bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400"
+                    className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                      item.badge.tone === "urgent"
+                        ? "bg-[#FCE2DC] text-[#B42318] dark:bg-rose-950/70 dark:text-rose-300"
+                        : "bg-[#6C63FF] text-white"
                     }`}
                   >
-                    {item.count}
+                    {item.badge.text}
                   </span>
                 )}
               </Link>

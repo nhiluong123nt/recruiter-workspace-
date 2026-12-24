@@ -15,6 +15,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { useWorkspace } from "@/lib/store";
+import { cleanTextForSocialCopy } from "@/lib/text-clean";
 import type { PostAngle, SocialPlatform, SocialPost } from "@/lib/types";
 
 const PLATFORM_LABEL: Record<SocialPlatform, string> = {
@@ -164,8 +165,10 @@ export default function PostsPage() {
   };
 
   const handleCopy = async (id: string, text: string) => {
-    await navigator.clipboard.writeText(text);
+    const cleaned = cleanTextForSocialCopy(text);
+    await navigator.clipboard.writeText(cleaned);
     setCopiedId(id);
+    setStatusMsg("Đã copy bản sạch (tự loại bỏ ký tự Markdown *, ##) — sẵn sàng dán lên MXH!");
     setTimeout(() => setCopiedId(null), 1500);
   };
 

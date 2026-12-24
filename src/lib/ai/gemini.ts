@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { sanitizeJdForPublic } from "@/lib/ai/blind-jd";
+import { cleanTextForSocialCopy } from "@/lib/text-clean";
 import type {
   CvVerdict,
   JobDescription,
@@ -115,7 +116,9 @@ export async function generateSocialPost(
   if (!ai) {
     return {
       title: `[${platform.toUpperCase()}] ${safeJd.title}`,
-      content: `🚀 Đang tìm đồng đội cho vị trí ${safeJd.title} (${safeJd.location})\n\n• Đơn vị: ${safeJd.company_display}\n• Kinh nghiệm: ${safeJd.experience_level || "Linh hoạt"}\n• Thu nhập: ${safeJd.salary_range}\n${extraReq ? `\n📌 Yêu cầu bổ sung đã áp dụng: ${extraReq}\n` : ""}\n${safeJd.content_markdown.slice(0, 280)}...\n\n📩 Nhắn tin trực tiếp hoặc bình luận bên dưới để nhận JD chi tiết nhé!`,
+      content: cleanTextForSocialCopy(
+        `🚀 Đang tìm đồng đội cho vị trí ${safeJd.title} (${safeJd.location})\n\n• Đơn vị: ${safeJd.company_display}\n• Kinh nghiệm: ${safeJd.experience_level || "Linh hoạt"}\n• Thu nhập: ${safeJd.salary_range}\n${extraReq ? `\n📌 Yêu cầu bổ sung đã áp dụng: ${extraReq}\n` : ""}\n${safeJd.content_markdown.slice(0, 280)}...\n\n📩 Nhắn tin trực tiếp hoặc bình luận bên dưới để nhận JD chi tiết nhé!`
+      ),
       hashtags: ["#tuyendung", "#vieclam", "#hiring"],
       demo_mode: true,
     };
@@ -126,6 +129,7 @@ Hãy viết 1 bài đăng tuyển dụng tiếng Việt chuẩn SEO, chuyên ngh
 - Nền tảng: ${PLATFORM_RULES[platform]}
 - Góc tiếp cận: ${ANGLE_RULES[angle]}
 ${extraReq ? `- YÊU CẦU RIÊNG BẮT BUỘC CỦA RECRUITER (PHẢI TUÂN THỦ 100%): ${extraReq}` : ""}
+- TUYỆT ĐỐI KHÔNG dùng ký tự định dạng Markdown (*, **, ##, ###, \`) trong nội dung bài đăng để khi copy dán lên Facebook/Threads/LinkedIn không bị dính ký tự lạ; hãy dùng gạch đầu dòng "•" hoặc "-" và xuống dòng tự nhiên.
 - TUYỆT ĐỐI chỉ dùng thông tin công khai dưới đây, không bịa thêm quyền lợi không có.
 
 DỮ LIỆU JD CÔNG KHAI:
@@ -151,7 +155,11 @@ Trả về ĐÚNG JSON:
     config: { responseMimeType: "application/json" },
   });
 
-  return safeJsonParse<GeneratedPostResult>(response.text ?? "{}");
+  const parsed = safeJsonParse<GeneratedPostResult>(response.text ?? "{}");
+  return {
+    ...parsed,
+    content: cleanTextForSocialCopy(parsed.content ?? ""),
+  };
 }
 
 export interface EvaluatedCvResult {
@@ -328,7 +336,10 @@ ${originalText}`;
     contents: prompt,
   });
 
-  return { optimized_text: (response.text ?? originalText).trim() };
+  const raw = (response.text ?? originalText).trim();
+  return {
+    optimized_text: type === "post" ? cleanTextForSocialCopy(raw) : raw,
+  };
 }
 
 export async function generateCandidateReply(params: {
