@@ -1,6 +1,7 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   DEFAULT_DOMAINS,
   DEFAULT_INDUSTRIES,
@@ -38,10 +39,15 @@ interface WorkspaceState {
   recruiterProfile: RecruiterProfile;
 }
 
+export type CloudSyncStatus = "local" | "loading" | "saving" | "synced" | "error";
+
 interface WorkspaceContextValue extends WorkspaceState {
   hydrated: boolean;
+  cloudStatus: CloudSyncStatus;
+  cloudError: string | null;
   darkMode: boolean;
   toggleDarkMode: () => void;
+  signOut: () => Promise<void>;
   updateRecruiterProfile: (patch: Partial<RecruiterProfile>) => void;
   addDomain: (name: string) => void;
   addIndustry: (name: string) => void;
@@ -98,7 +104,11 @@ function makeId(prefix: string): string {
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>("local");
+  const [cloudError, setCloudError] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState(false);
+  const userIdRef = useRef<string | null>(null);
+  const skipNextCloudSaveRef = useRef(false);
   const [state, setState] = useState<WorkspaceState>({
     jds: SEED_JDS,
     folders: SEED_FOLDERS,
@@ -112,43 +122,124 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     recruiterProfile: DEFAULT_RECRUITER_PROFILE,
   });
 
+  const normalizeState = (parsed: Partial<WorkspaceState>): WorkspaceState => ({
+    jds: (parsed.jds ?? SEED_JDS).map((j) => ({
+      ...j,
+      source_name:
+        j.source_name ||
+        (j.source_type === "external"
+          ? "Google Sheet nguồn ngoài"
+          : "Công ty nội bộ"),
+    })),
+    folders: parsed.folders ?? SEED_FOLDERS,
+    cvs: parsed.cvs ?? SEED_CVS,
+    posts: parsed.posts ?? SEED_POSTS,
+    replies: parsed.replies ?? SEED_REPLIES,
+    events: parsed.events ?? SEED_EVENTS,
+    domains: parsed.domains ?? DEFAULT_DOMAINS,
+    industries: parsed.industries ?? DEFAULT_INDUSTRIES,
+    sources: parsed.sources ?? DEFAULT_SOURCES,
+    recruiterProfile: parsed.recruiterProfile ?? DEFAULT_RECRUITER_PROFILE,
+  });
+
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Partial<WorkspaceState>;
-        setState({
-          jds: (parsed.jds ?? SEED_JDS).map((j) => ({
-            ...j,
-            source_name:
-              j.source_name ||
-              (j.source_type === "external"
-                ? "Google Sheet nguồn ngoài"
-                : "Công ty nội bộ"),
-          })),
-          folders: parsed.folders ?? SEED_FOLDERS,
-          cvs: parsed.cvs ?? SEED_CVS,
-          posts: parsed.posts ?? SEED_POSTS,
-          replies: parsed.replies ?? SEED_REPLIES,
-          events: parsed.events ?? SEED_EVENTS,
-          domains: parsed.domains ?? DEFAULT_DOMAINS,
-          industries: parsed.industries ?? DEFAULT_INDUSTRIES,
-          sources: parsed.sources ?? DEFAULT_SOURCES,
-          recruiterProfile:
-            parsed.recruiterProfile ?? DEFAULT_RECRUITER_PROFILE,
-        });
+    let active = true;
+
+    async function init() {
+      let localInitial: WorkspaceState | null = null;
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          localInitial = normalizeState(JSON.parse(saved) as Partial<WorkspaceState>);
+          if (active) setState(localInitial);
+        }
+        const savedTheme = localStorage.getItem("ai_recruiter_theme");
+        if (savedTheme === "dark") {
+          setDarkMode(true);
+          document.documentElement.classList.add("dark");
+        }
+      } catch {
+        // Fallback safely to seed state
       }
-      const savedTheme = localStorage.getItem("ai_recruiter_theme");
-      if (savedTheme === "dark") {
-        setDarkMode(true);
-        document.documentElement.classList.add("dark");
+
+      const supabase = createSupabaseBrowserClient();
+      if (supabase) {
+        setCloudStatus("loading");
+        try {
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+
+          if (user && active) {
+            userIdRef.current = user.id;
+            const { data, error } = await supabase
+              .from("workspace_snapshots")
+              .select("state")
+              .eq("user_id", user.id)
+              .maybeSingle();
+
+            if (error) {
+              setCloudStatus("error");
+              setCloudError(
+                "Chưa tạo bảng workspace_snapshots (chạy file 002_workspace_state.sql trên Supabase)."
+              );
+            } else if (data?.state && Object.keys(data.state).length > 0) {
+              skipNextCloudSaveRef.current = true;
+              setState(normalizeState(data.state as Partial<WorkspaceState>));
+              setCloudStatus("synced");
+              setCloudError(null);
+            } else {
+              // First login on Cloud: push initial/local state up to Supabase immediately
+              const seedToPush = localInitial ?? {
+                jds: SEED_JDS,
+                folders: SEED_FOLDERS,
+                cvs: SEED_CVS,
+                posts: SEED_POSTS,
+                replies: SEED_REPLIES,
+                events: SEED_EVENTS,
+                domains: DEFAULT_DOMAINS,
+                industries: DEFAULT_INDUSTRIES,
+                sources: DEFAULT_SOURCES,
+                recruiterProfile: DEFAULT_RECRUITER_PROFILE,
+              };
+              const { error: upsertErr } = await supabase
+                .from("workspace_snapshots")
+                .upsert(
+                  {
+                    user_id: user.id,
+                    state: seedToPush,
+                    updated_at: new Date().toISOString(),
+                  },
+                  { onConflict: "user_id" }
+                );
+              if (upsertErr) {
+                setCloudStatus("error");
+                setCloudError(upsertErr.message);
+              } else {
+                setCloudStatus("synced");
+              }
+            }
+          } else if (active) {
+            setCloudStatus("local");
+          }
+        } catch {
+          if (active) {
+            setCloudStatus("error");
+            setCloudError("Không thể kết nối Cloud Supabase.");
+          }
+        }
       }
-    } catch {
-      // Fallback safely to seed state
+
+      if (active) setHydrated(true);
     }
-    setHydrated(true);
+
+    init();
+    return () => {
+      active = false;
+    };
   }, []);
 
+  // Persist locally + auto-sync debounced to Supabase Cloud
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -156,7 +247,45 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage quota errors
     }
+
+    const userId = userIdRef.current;
+    const supabase = createSupabaseBrowserClient();
+    if (!userId || !supabase) return;
+
+    if (skipNextCloudSaveRef.current) {
+      skipNextCloudSaveRef.current = false;
+      return;
+    }
+
+    setCloudStatus("saving");
+    const timer = setTimeout(async () => {
+      const { error } = await supabase.from("workspace_snapshots").upsert(
+        {
+          user_id: userId,
+          state,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" }
+      );
+      if (error) {
+        setCloudStatus("error");
+        setCloudError(error.message);
+      } else {
+        setCloudStatus("synced");
+        setCloudError(null);
+      }
+    }, 600);
+
+    return () => clearTimeout(timer);
   }, [state, hydrated]);
+
+  const signOut = async () => {
+    const supabase = createSupabaseBrowserClient();
+    if (supabase) {
+      await supabase.auth.signOut();
+      window.location.href = "/login";
+    }
+  };
 
   const toggleDarkMode = () => {
     setDarkMode((prev) => {
@@ -426,8 +555,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       value={{
         ...state,
         hydrated,
+        cloudStatus,
+        cloudError,
         darkMode,
         toggleDarkMode,
+        signOut,
         updateRecruiterProfile,
         addDomain,
         addIndustry,

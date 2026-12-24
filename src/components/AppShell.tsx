@@ -9,11 +9,14 @@ import {
   Bell,
   Briefcase,
   CalendarClock,
+  Cloud,
+  CloudOff,
   Download,
   FileText,
   FolderKanban,
   Image as ImageIcon,
   LayoutDashboard,
+  LogOut,
   MessageSquareText,
   Moon,
   Search,
@@ -30,8 +33,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     jds,
     cvs,
     events,
+    cloudStatus,
+    cloudError,
     darkMode,
     toggleDarkMode,
+    signOut,
     exportBackupJson,
     importBackupJson,
   } = useWorkspace();
@@ -143,6 +149,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="p-4 space-y-2">
+          {/* Cloud Sync Status Indicator */}
+          <div
+            title={cloudError ?? undefined}
+            className={`px-3 py-1.5 rounded-full text-[11px] font-medium flex items-center justify-center gap-1.5 ${
+              cloudStatus === "synced"
+                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                : cloudStatus === "saving" || cloudStatus === "loading"
+                ? "bg-[#ECEBFF] text-[#5B5CE6]"
+                : cloudStatus === "error"
+                ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                : "bg-slate-100 text-slate-500 dark:bg-zinc-900 dark:text-zinc-400"
+            }`}
+          >
+            {cloudStatus === "error" || cloudStatus === "local" ? (
+              <CloudOff className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Cloud className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="truncate">
+              {cloudStatus === "synced"
+                ? "Đã lưu Cloud vĩnh viễn"
+                : cloudStatus === "saving"
+                ? "Đang lưu lên Cloud..."
+                : cloudStatus === "loading"
+                ? "Đang tải từ Cloud..."
+                : cloudStatus === "error"
+                ? "Cần chạy SQL 002"
+                : "Đang lưu cục bộ"}
+            </span>
+          </div>
+
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -195,14 +232,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={toggleDarkMode}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-full text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-          >
-            {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            {darkMode ? "Chế độ Sáng" : "Chế độ Tối"}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            >
+              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              {darkMode ? "Sáng" : "Tối"}
+            </button>
+            {cloudStatus !== "local" && (
+              <button
+                type="button"
+                onClick={signOut}
+                className="flex items-center justify-center gap-1 px-3 py-2 rounded-full text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                title="Đăng xuất"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Thoát
+              </button>
+            )}
+          </div>
         </div>
       </aside>
 
