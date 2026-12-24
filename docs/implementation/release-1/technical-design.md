@@ -2,7 +2,7 @@
 
 **Document Layer**: Implementation Layer  
 **Release**: release-1  
-**Version**: 1.0  
+**Version**: 1.1  
 **Last Updated**: 2026-12-24  
 **References**: [PRD](./prd.md) | [02-high-level-architecture.md](../../architecture/02-high-level-architecture.md) | [05-data-architecture.md](../../architecture/05-data-architecture.md)  
 
@@ -10,169 +10,118 @@
 
 ## 1. Bản đồ Màn hình & Điều hướng (Screen Map — Release 1)
 
-Giao diện tối giản, tập trung thao tác nhanh trên 1 thanh điều hướng bên trái (Sidebar):
+Thanh điều hướng bên trái (Sidebar) gồm 6 khu vực làm việc rõ ràng:
 
 ```mermaid
 flowchart LR
-    Login["/login\nĐăng nhập chủ sở hữu"] --> JDs["/jds\nKho JD & Bộ lọc đa chiều"]
-    JDs --> NewJD["/jds/new\nTạo JD mới (Editor / AI Parse / Google Docs)"]
-    JDs --> Detail["/jds/[id]\nKhông gian làm việc của 1 JD"]
+    Login["/login\nĐăng nhập chủ sở hữu"] --> Dash["/dashboard\nTổng quan & Nút tắt nhanh"]
 
-    subgraph Workspace ["3 Tab bên trong /jds/[id]"]
-        Tab1["Tab 1: Chi tiết & Soạn thảo JD\n(Editor kiểu Google Docs + Đồng bộ Docs)"]
-        Tab2["Tab 2: Viết bài Đa nền tảng\n(Threads / Facebook / LinkedIn)"]
-        Tab3["Tab 3: Đánh giá CV\n(Upload PDF/DOCX + Bảng điểm + Lịch sử)"]
+    subgraph Sidebar ["Menu chính"]
+        Dash
+        JDs["/jds\nKho JD & Bộ lọc đa chiều"]
+        CVs["/cvs\nKho CV theo Thư mục + Bảng + Xuất Excel"]
+        Posts["/posts\nKho Bài đăng MXH + AI Tối ưu"]
+        Replies["/replies\nKho Trả lời Ứng viên + AI Tối ưu"]
+        Trash["/trash\nThùng rác & Khôi phục"]
     end
 
-    Detail --> Tab1
-    Detail --> Tab2
-    Detail --> Tab3
+    JDs --> NewJD["/jds/new\nTạo JD mới"]
+    JDs --> JDDetail["/jds/[id]\nChi tiết JD (3 Tab: JD | Bài đăng | CV)"]
 ```
 
 ---
 
-## 2. Luồng Chốt Chức năng Chi tiết (Sequence Diagrams)
+## 2. Luồng Chốt Chức năng Chi tiết
 
-### 2.1. Flow 1: Tạo JD, AI Bóc tách & Đồng bộ Google Docs
-
-```mermaid
-sequenceDiagram
-    actor HR as Recruiter
-    participant UI as Next.js UI (/jds/new)
-    participant API as Server API (/api/jds & /api/ai)
-    participant AI as Gemini API
-    participant DB as Supabase DB
-    participant GDoc as Google Docs API
-
-    alt Nhập từ văn bản thô (AI Parse)
-        HR->>UI: Dán văn bản JD thô & bấm "AI Bóc tách"
-        UI->>API: POST /api/ai/parse-jd { rawText }
-        API->>AI: Prompt bóc tách JSON (Title, Domain, Industry, Location, Exp, Salary, Clean MD)
-        AI-->>API: Structured JSON
-        API-->>UI: Điền sẵn vào form & Editor để HR kiểm tra
-    else Nhập từ Google Docs
-        HR->>UI: Dán link Google Docs & bấm "Nhập"
-        UI->>API: POST /api/google-docs/import { docUrl }
-        API->>GDoc: Đọc nội dung tài liệu theo docId
-        GDoc-->>API: Nội dung tài liệu
-        API-->>UI: Đổ vào Editor để HR phân loại
-    end
-
-    HR->>UI: Chọn Nguồn (Nội bộ / Ngoài), bật Ẩn danh nếu cần & bấm "Lưu JD"
-    UI->>API: POST /api/jds { metadata, content_json, content_markdown }
-    API->>DB: INSERT INTO jds
-    DB-->>API: Trả về bản ghi JD mới
-    API-->>UI: Chuyển sang trang /jds/[id]
-
-    opt HR bấm "Xuất sang Google Docs"
-        HR->>UI: Bấm nút "Đồng bộ Google Docs"
-        UI->>API: POST /api/google-docs/export { jd_id }
-        API->>GDoc: Tạo / Cập nhật Google Doc & nhận link
-        API->>DB: UPDATE jds SET google_doc_id, google_doc_url, last_synced_at
-        API-->>UI: Hiển thị nút "Mở trên Google Docs"
-    end
-```
-
----
-
-### 2.2. Flow 2: AI Viết bài Đa nền tảng (kèm Lớp bảo vệ Blind JD)
+### 2.1. Flow 1: Upload CV, AI Chấm điểm (Chống bịa) & Xếp Thư mục
 
 ```mermaid
 sequenceDiagram
     actor HR as Recruiter
-    participant UI as Tab "Viết bài MXH" (/jds/[id])
-    participant API as POST /api/ai/social-post
-    participant DB as Supabase DB
-    participant AI as Gemini API
-
-    HR->>UI: Chọn nền tảng (Threads / FB Wall / FB Group / LinkedIn) & Góc tiếp cận
-    UI->>API: POST /api/ai/social-post { jd_id, platform, angle }
-    API->>DB: SELECT * FROM jds WHERE id = jd_id
-
-    Note over API: BLIND JD GUARD (Bắt buộc)<br/>Nếu source_type='external' & is_blind=true:<br/>Loại bỏ internal_company_name & internal_notes,<br/>chỉ truyền public_company_alias + content_markdown
-
-    API->>AI: Gửi Prompt chuyên biệt theo thuật toán từng nền tảng
-    alt AI thành công
-        AI-->>API: Bài viết chuẩn định dạng + Hashtags
-        API->>DB: INSERT INTO social_posts
-        API-->>UI: Hiển thị bài viết + Nút Copy 1-click + Lưu lịch sử
-    else AI lỗi / 429 Rate Limit
-        AI-->>API: Error 429 / 5xx
-        API-->>UI: Thông báo lỗi thân thiện + Nút "Thử lại" (không mất chọn lựa)
-    end
-```
-
----
-
-### 2.3. Flow 3: Tải lên & AI Đánh giá CV theo JD
-
-```mermaid
-sequenceDiagram
-    actor HR as Recruiter
-    participant UI as Tab "Đánh giá CV" (/jds/[id])
+    participant UI as Kho CV (/cvs hoặc /jds/[id])
     participant API as POST /api/ai/evaluate-cv
     participant Store as Supabase Storage (cvs)
     participant DB as Supabase DB
     participant AI as Gemini API
 
-    HR->>UI: Chọn file CV (PDF / DOCX <= 5MB) & bấm "Đánh giá CV"
-    UI->>API: FormData { file, jd_id }
+    HR->>UI: Chọn JD, Thư mục (tùy chọn), Nguồn ứng viên (tùy chọn) & Upload CV (PDF/DOCX <= 5MB)
+    UI->>API: FormData { file, jd_id, folder_id?, candidate_source? }
+    API->>Store: Lưu file gốc vào {user_id}/{jd_id}/{timestamp}_{filename}
+    API->>DB: Lấy thông tin JD
+    API->>AI: Gửi JD + File CV + Prompt Rubric (Bắt buộc trả null nếu CV không có thông tin)
 
-    Note over API: Validate định dạng (.pdf/.docx) & dung lượng (<= 5MB)
+    AI-->>API: JSON { match_score, verdict, candidate_name?, birth_year?, age?, phone?, email?, living_location?, expected_salary?, experience_summary?, matched_criteria, missing_criteria, red_flags, summary, suggested_questions }
 
-    API->>Store: Upload file gốc vào bucket private "cvs"
-    API->>DB: Lấy tiêu chí & nội dung JD (jds)
-    API->>AI: Gửi nội dung JD + File CV (PDF multimodal hoặc DOCX text) + Rubric chấm điểm
+    Note over API: Nếu có birth_year và chưa có age -> tự tính age.<br/>Các mục không có trong CV giữ nguyên NULL.
 
-    AI-->>API: JSON { candidate_name, match_score, matched_criteria, missing_criteria, red_flags, summary, suggested_questions }
-
-    API->>DB: INSERT INTO cv_evaluations (stage = 'new')
-    API-->>UI: Hiển thị Thẻ điểm (Match Score %), Đạt/Thiếu, Red flags, Tóm tắt & Câu hỏi gợi ý
+    API->>DB: INSERT INTO cv_evaluations
+    API-->>UI: Hiển thị Thẻ đánh giá + Mở sẵn form chỉnh sửa nhanh các ô trống nếu HR muốn điền tay
 ```
 
 ---
 
-## 3. Cấu trúc Thư mục Mã nguồn Chuẩn (Next.js App Router)
+### 2.2. Flow 2: AI Tối ưu hóa Nội dung (Bài đăng & Tin nhắn Trả lời) — So sánh Trước / Sau
 
-Tuân thủ nguyên tắc gọn, tách lớp rõ ràng (UI / API Route / Service Logic):
+```mermaid
+sequenceDiagram
+    actor HR as Recruiter
+    participant UI as Kho Bài đăng (/posts) hoặc Kho Trả lời (/replies)
+    participant API as POST /api/ai/optimize-text
+    participant AI as Gemini API
+    participant DB as Supabase DB
+
+    HR->>UI: Mở 1 bài đăng / mẫu trả lời → Chọn mục tiêu tối ưu (Ngắn gọn / Cuốn hơn / Chuẩn SEO / Khéo léo hơn / Tự nhập yêu cầu)
+    UI->>API: POST /api/ai/optimize-text { type, original_text, platform?, instruction }
+    API->>AI: Yêu cầu viết lại giữ đúng ý chính & áp dụng mục tiêu tối ưu
+    AI-->>API: optimized_text
+    API-->>UI: Hiển thị khung So sánh song song (Bản gốc vs Bản AI tối ưu)
+
+    alt HR bấm "Áp dụng bản tối ưu"
+        HR->>UI: Xác nhận Áp dụng
+        UI->>DB: PATCH lưu content = optimized_text & previous_content = original_text
+        UI-->>HR: Cập nhật thành công (có nút Hoàn tác nếu cần)
+    else HR bấm "Giữ bản cũ"
+        HR->>UI: Hủy bỏ → giữ nguyên bản gốc
+    end
+```
+
+---
+
+## 3. Danh sách API Routes Chuẩn (Release 1)
+
+| Nhóm | Endpoint | Chức năng |
+| :--- | :--- | :--- |
+| **Health** | `GET /api/health` | Keep-alive ping Supabase |
+| **JD Hub** | `GET/POST /api/jds`, `GET/PATCH/DELETE /api/jds/[id]` | CRUD + Soft Delete JD |
+| **Google Docs** | `POST /api/google-docs/import`, `POST /api/google-docs/export` | Nhập/Xuất Google Docs & fallback `.docx` |
+| **CV Folders** | `GET/POST /api/cv-folders`, `PATCH/DELETE /api/cv-folders/[id]` | Quản lý cây thư mục CV riêng |
+| **CV Manager** | `GET /api/cvs`, `PATCH/DELETE /api/cvs/[id]`, `GET /api/cvs/export` | Lọc theo thư mục/Đạt-Không đạt/%/thời gian, sửa tay các ô trống, xóa mềm, xuất CSV |
+| **Social Posts** | `GET/POST /api/posts`, `PATCH/DELETE /api/posts/[id]` | Kho lưu trữ bài đăng (Copy / Sửa / Xóa mềm) |
+| **Replies** | `GET/POST /api/replies`, `PATCH/DELETE /api/replies/[id]` | Kho mẫu trả lời ứng viên (Copy / Biến tự điền / Sửa / Xóa mềm) |
+| **AI Engine** | `POST /api/ai/parse-jd`, `POST /api/ai/social-post`, `POST /api/ai/evaluate-cv`, `POST /api/ai/optimize-text` | Bóc tách JD, sinh bài MXH (có Blind JD Guard), chấm CV (chống bịa), tối ưu nội dung |
+| **Trash** | `GET /api/trash`, `POST /api/trash/restore`, `DELETE /api/trash/purge` | Xem Thùng rác, khôi phục 1-click hoặc xóa vĩnh viễn |
+
+---
+
+## 4. Cấu trúc Thư mục Mã nguồn
 
 ```text
 recruiter-workspace/
 ├── docs/                               ← Tài liệu 3 tầng (Single Source of Truth)
 ├── src/
 │   ├── app/
-│   │   ├── (auth)/login/page.tsx       ← Màn hình đăng nhập chủ sở hữu
+│   │   ├── (auth)/login/page.tsx
 │   │   ├── (dashboard)/
-│   │   │   ├── layout.tsx              ← Sidebar điều hướng chung
-│   │   │   └── jds/
-│   │   │       ├── page.tsx            ← Kho JD + Bộ lọc đa chiều
-│   │   │       ├── new/page.tsx        ← Tạo JD mới + AI Parse + Import Docs
-│   │   │       └── [id]/page.tsx       ← Chi tiết JD (3 Tab: JD / MXH / Chấm CV)
-│   │   └── api/
-│   │       ├── health/route.ts         ← Keep-alive ping Supabase
-│   │       ├── jds/                    ← CRUD JD
-│   │       ├── ai/                     ← parse-jd, social-post, evaluate-cv
-│   │       └── google-docs/            ← import, export (.docx / Google Docs)
-│   ├── components/
-│   │   ├── ui/                         ← Component cơ bản (Button, Badge, Card, Input...)
-│   │   ├── jd/                         ← JdEditor, JdFilterBar, JdCard
-│   │   ├── social/                     ← SocialPostStudio
-│   │   └── cv/                         ← CvScreenerPanel, EvaluationReportCard
-│   └── lib/
-│       ├── supabase/                   ← client.ts, server.ts, middleware.ts
-│       ├── ai/                         ← gemini.ts, prompts.ts, blind-jd.ts
-│       └── google/                     ← docs.ts, docx-export.ts
-├── supabase/
-│   └── migrations/
-│       └── 001_initial_schema.sql      ← SQL khởi tạo bảng + Index + RLS
-└── .env.example                        ← Mẫu biến môi trường (không chứa key thật)
+│   │   │   ├── layout.tsx              ← Sidebar 6 mục (Dashboard, JD, CV, Bài đăng, Trả lời, Thùng rác)
+│   │   │   ├── dashboard/page.tsx      ← Tổng quan KPI & nút tắt nhanh
+│   │   │   ├── jds/                    ← Kho JD, Tạo mới, Chi tiết 3 Tab
+│   │   │   ├── cvs/page.tsx            ← Cây thư mục CV + Bảng quản lý + Form sửa nhanh + Xuất CSV
+│   │   │   ├── posts/page.tsx          ← Kho Bài đăng + AI Tối ưu hóa (So sánh Trước/Sau)
+│   │   │   ├── replies/page.tsx        ← Kho Trả lời ứng viên + Biến tự điền + AI Tối ưu hóa
+│   │   │   └── trash/page.tsx          ← Thùng rác & Khôi phục
+│   │   └── api/                        ← Toàn bộ Route Handlers bảo vệ bởi Single-Owner Auth
+│   ├── components/                     ← UI, JD, CV, Posts, Replies, Trash
+│   └── lib/                            ← supabase/, ai/ (gemini, prompts, blind-jd), google/, csv-export.ts
+├── supabase/migrations/001_initial_schema.sql
+└── .env.example
 ```
-
----
-
-## 4. Checklist Chốt Trước Khi Code Release 1
-
-- [x] Khóa mô hình dữ liệu 6 bảng (`jds`, `social_posts`, `cv_evaluations` cho R1; `brand_kits`, `poster_designs`, `reply_templates` sẵn sàng cho R2).
-- [x] Khóa lớp bảo vệ **Blind JD Guard** cho nguồn tuyển dụng bên ngoài.
-- [x] Khóa luồng 3 màn hình chính (`/login`, `/jds`, `/jds/new`, `/jds/[id]` gồm 3 tab).
-- [x] Khóa phương án dự phòng miễn phí (Cron giữ Supabase thức + xuất `.docx` nếu chưa nối Google OAuth).
