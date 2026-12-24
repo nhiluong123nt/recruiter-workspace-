@@ -9,9 +9,12 @@ const VERDICT_LABEL: Record<CvEvaluation["verdict"], string> = {
 const STAGE_LABEL: Record<CvEvaluation["stage"], string> = {
   new: "Mới",
   contacted: "Đã phản hồi",
-  interview: "Phỏng vấn",
-  offer: "Offer",
-  hired: "Nhận việc",
+  interview: "Đi phỏng vấn",
+  no_show: "Không đi phỏng vấn",
+  offer: "Đã gửi Offer",
+  offer_declined: "Từ chối Offer",
+  probation: "Đang thử việc",
+  hired: "Đạt thử việc / Chính thức",
   rejected: "Loại",
 };
 
@@ -29,10 +32,11 @@ export function buildCvsCsv(
   jds: JobDescription[],
   folders: CvFolder[]
 ): string {
-  const jdMap = new Map(jds.map((j) => [j.id, j.title]));
+  const jdMap = new Map(jds.map((j) => [j.id, j]));
   const folderMap = new Map(folders.map((f) => [f.id, f.name]));
 
   const headers = [
+    "Mã UV",
     "Thời gian nhận",
     "Họ tên ứng viên",
     "Năm sinh",
@@ -40,6 +44,7 @@ export function buildCvsCsv(
     "Số điện thoại",
     "Email",
     "Địa điểm sống",
+    "Range lương công ty (JD)",
     "Mức lương mong muốn",
     "Nguồn ứng viên",
     "Vị trí / JD",
@@ -48,31 +53,42 @@ export function buildCvsCsv(
     "Mức độ đạt (%)",
     "Kinh nghiệm",
     "Trạng thái xử lý",
+    "Ngày bắt đầu thử việc",
+    "Số ngày thử việc",
+    "Kết quả thử việc",
     "File CV gốc",
     "Tóm tắt AI",
     "Ghi chú cá nhân",
   ];
 
-  const rows = cvs.map((cv) => [
-    new Date(cv.created_at).toLocaleString("vi-VN"),
-    cv.candidate_name ?? "",
-    cv.birth_year ?? "",
-    cv.age ?? "",
-    cv.candidate_phone ?? "",
-    cv.candidate_email ?? "",
-    cv.living_location ?? "",
-    cv.expected_salary ?? "",
-    cv.candidate_source ?? "",
-    jdMap.get(cv.jd_id) ?? "",
-    cv.folder_id ? folderMap.get(cv.folder_id) ?? "" : "",
-    VERDICT_LABEL[cv.verdict],
-    `${cv.match_score}%`,
-    cv.experience_summary ?? "",
-    STAGE_LABEL[cv.stage],
-    cv.cv_file_name,
-    cv.summary,
-    cv.recruiter_notes ?? "",
-  ]);
+  const rows = cvs.map((cv) => {
+    const jd = jdMap.get(cv.jd_id);
+    return [
+      cv.applicant_code ?? "",
+      new Date(cv.created_at).toLocaleString("vi-VN"),
+      cv.candidate_name ?? "",
+      cv.birth_year ?? "",
+      cv.age ?? "",
+      cv.candidate_phone ?? "",
+      cv.candidate_email ?? "",
+      cv.living_location ?? "",
+      jd?.salary_range ?? "",
+      cv.expected_salary ?? "",
+      cv.candidate_source ?? "",
+      jd?.title ?? "",
+      cv.folder_id ? folderMap.get(cv.folder_id) ?? "" : "",
+      VERDICT_LABEL[cv.verdict],
+      `${cv.match_score}%`,
+      cv.experience_summary ?? "",
+      STAGE_LABEL[cv.stage],
+      cv.probation_start_date ?? "",
+      cv.probation_days ?? "",
+      cv.probation_status ?? "",
+      cv.cv_file_name,
+      cv.summary,
+      cv.recruiter_notes ?? "",
+    ];
+  });
 
   const lines = [
     headers.map(escapeCsvCell).join(","),

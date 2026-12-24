@@ -45,7 +45,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/jds", label: "Kho JD", icon: FileText, count: activeJds },
     { href: "/cvs", label: "Ứng viên & CV", icon: FolderKanban, count: activeCvs },
     { href: "/schedule", label: "Lịch & Thời gian", icon: CalendarClock, count: todayEvents },
-    { href: "/reports", label: "Báo cáo & Phễu", icon: BarChart3, count: null },
+    { href: "/reports", label: "Báo cáo & Thống kê", icon: BarChart3, count: null },
     { href: "/posts", label: "Kho Bài đăng MXH", icon: Share2, count: activePosts },
     { href: "/replies", label: "Kho Trả lời", icon: MessageSquareText, count: activeReplies },
     { href: "/trash", label: "Thùng rác", icon: Trash2, count: trashCount },

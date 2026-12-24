@@ -5,6 +5,7 @@ import type {
   JobDescription,
   PostAngle,
   SocialPlatform,
+  SuggestedOtherJd,
 } from "@/lib/types";
 
 const MODEL_NAME = "gemini-2.5-flash";
@@ -169,6 +170,7 @@ export interface EvaluatedCvResult {
   red_flags: string[];
   summary: string;
   suggested_questions: string[];
+  suggested_other_jds: SuggestedOtherJd[];
   demo_mode?: boolean;
 }
 
@@ -177,7 +179,8 @@ export async function evaluateCvAgainstJd(
   fileBuffer: Buffer,
   mimeType: string,
   fileName: string,
-  extractedText?: string
+  extractedText?: string,
+  otherJds: Pick<JobDescription, "id" | "title" | "domain" | "industry" | "experience_level" | "location">[] = []
 ): Promise<EvaluatedCvResult> {
   const ai = getClient();
   const currentYear = new Date().getFullYear();
@@ -206,9 +209,25 @@ export async function evaluateCvAgainstJd(
         "Bạn có thể chia sẻ dự án gần nhất liên quan trực tiếp đến vị trí này không?",
         "Mức lương mong muốn và thời gian có thể nhận việc của bạn là bao nhiêu?",
       ],
+      suggested_other_jds: otherJds.slice(0, 2).map((o) => ({
+        jd_id: o.id,
+        jd_title: o.title,
+        match_score: 68,
+        reason: `Có thể cân nhắc cho vị trí ${o.title} (${o.industry || o.domain}) — bật GEMINI_API_KEY để AI đối chiếu sâu.`,
+      })),
       demo_mode: true,
     };
   }
+
+  const otherJdsBlock =
+    otherJds.length > 0
+      ? `\nDANH SÁCH CÁC JD KHÁC ĐANG MỞ TRONG KHO (Hãy gợi ý tối đa 2 JD khác nếu CV này phù hợp ≥ 60%):\n${otherJds
+          .map(
+            (o) =>
+              `- ID: ${o.id} | Vị trí: ${o.title} | Lĩnh vực/Ngành: ${o.domain}/${o.industry} | Kinh nghiệm: ${o.experience_level} | Địa điểm: ${o.location}`
+          )
+          .join("\n")}`
+      : "";
 
   const rubricPrompt = `Bạn là Chuyên gia Tuyển dụng cao cấp (Senior Recruiter).
 Hãy đọc kỹ CV ứng viên và đối chiếu với JD dưới đây.
@@ -219,13 +238,15 @@ QUY TẮC BẮT BUỘC (NO-HALLUCINATION NULL INVARIANT):
 - Năm hiện tại là ${currentYear}. Nếu có birth_year mà CV không ghi tuổi, tính age = ${currentYear} - birth_year.
 - verdict: "pass" nếu match_score >= 75, "review" nếu 50..74, "fail" nếu < 50.
 
-THÔNG TIN JD:
+THÔNG TIN JD CHÍNH:
 - Vị trí: ${jd.title}
 - Lĩnh vực / Ngành: ${jd.domain} / ${jd.industry}
 - Địa điểm: ${jd.location}
 - Kinh nghiệm yêu cầu: ${jd.experience_level}
+- Mức lương công ty: ${jd.salary_range ?? "Thỏa thuận"}
 - Nội dung JD:
 ${jd.content_markdown}
+${otherJdsBlock}
 
 Trả về ĐÚNG JSON:
 {
@@ -243,7 +264,8 @@ Trả về ĐÚNG JSON:
   "missing_criteria": string[],
   "red_flags": string[],
   "summary": "Tóm tắt hồ sơ ngắn gọn 3-4 câu tiếng Việt",
-  "suggested_questions": string[] (3-5 câu hỏi phỏng vấn xoáy đúng CV này)
+  "suggested_questions": string[] (3-5 câu hỏi phỏng vấn xoáy đúng CV này),
+  "suggested_other_jds": [{ "jd_id": string, "jd_title": string, "match_score": number, "reason": string }]
 }`;
 
   const contents =

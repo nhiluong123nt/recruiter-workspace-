@@ -40,9 +40,12 @@ const VERDICT_META: Record<CvVerdict, { label: string; cls: string }> = {
 const STAGE_LABEL: Record<CvStage, string> = {
   new: "Mới",
   contacted: "Đã phản hồi",
-  interview: "Phỏng vấn",
-  offer: "Offer",
-  hired: "Nhận việc",
+  interview: "Đi phỏng vấn",
+  no_show: "Không đi PV",
+  offer: "Đã gửi Offer",
+  offer_declined: "Từ chối Offer",
+  probation: "Đang thử việc",
+  hired: "Đạt thử việc",
   rejected: "Loại",
 };
 
@@ -181,6 +184,17 @@ export default function CvsPage() {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("jd", JSON.stringify(targetJd));
+      const otherOpenJds = activeJds
+        .filter((j) => j.id !== targetJd.id && j.status !== "closed")
+        .map((j) => ({
+          id: j.id,
+          title: j.title,
+          domain: j.domain,
+          industry: j.industry,
+          experience_level: j.experience_level,
+          location: j.location,
+        }));
+      fd.append("otherJds", JSON.stringify(otherOpenJds));
 
       const res = await fetch("/api/ai/evaluate-cv", { method: "POST", body: fd });
       const json = await res.json();
@@ -224,7 +238,9 @@ export default function CvsPage() {
         red_flags: d.red_flags ?? [],
         summary: d.summary ?? "",
         suggested_questions: d.suggested_questions ?? [],
+        suggested_other_jds: d.suggested_other_jds ?? [],
         stage: "new",
+        probation_status: "none",
         recruiter_notes: null,
       });
       setEditingCv(created);
@@ -675,7 +691,8 @@ export default function CvsPage() {
                   <th className="p-3 font-medium whitespace-nowrap">Họ tên</th>
                   <th className="p-3 font-medium whitespace-nowrap">Năm sinh / Tuổi</th>
                   <th className="p-3 font-medium whitespace-nowrap">Kết quả & % Đạt</th>
-                  <th className="p-3 font-medium whitespace-nowrap">Lương mong muốn</th>
+                  <th className="p-3 font-medium whitespace-nowrap">Range lương JD (Công ty)</th>
+                  <th className="p-3 font-medium whitespace-nowrap">Lương ứng viên mong muốn</th>
                   <th className="p-3 font-medium whitespace-nowrap">Nguồn</th>
                   <th className="p-3 font-medium whitespace-nowrap">Địa điểm sống</th>
                   <th className="p-3 font-medium whitespace-nowrap">Vị trí / Ngành</th>
@@ -733,6 +750,9 @@ export default function CvsPage() {
                               style={{ width: `${cv.match_score}%` }}
                             />
                           </div>
+                        </td>
+                        <td className="p-3 whitespace-nowrap text-slate-600 dark:text-zinc-300 font-medium">
+                          {jd?.salary_range || <span className="text-slate-400">Thỏa thuận</span>}
                         </td>
                         <td className="p-3 whitespace-nowrap text-slate-600 dark:text-zinc-300">
                           {cv.expected_salary || <span className="text-slate-400">—</span>}
@@ -1002,6 +1022,99 @@ export default function CvsPage() {
                   </ul>
                 </div>
               )}
+
+              {/* Cross-JD Recommendation */}
+              {editingCv.suggested_other_jds && editingCv.suggested_other_jds.length > 0 && (
+                <div className="pt-2 border-t border-slate-200 dark:border-zinc-800 space-y-1.5">
+                  <div className="font-semibold text-[#5B5CE6]">
+                    Gợi ý phù hợp với vị trí JD khác đang có trong Kho:
+                  </div>
+                  {editingCv.suggested_other_jds.map((s) => (
+                    <div
+                      key={s.jd_id}
+                      className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
+                    >
+                      <div>
+                        <span className="font-semibold text-slate-800 dark:text-zinc-100">
+                          {s.jd_title} ({s.match_score}%)
+                        </span>
+                        <div className="text-[11px] text-slate-500">{s.reason}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingCv({ ...editingCv, jd_id: s.jd_id })
+                        }
+                        className="px-2.5 py-1 rounded-full bg-[#ECEBFF] text-[#5B5CE6] font-semibold text-[11px] cursor-pointer hover:bg-[#6C63FF] hover:text-white transition-colors"
+                      >
+                        Chuyển sang JD này
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Probation Tracking Fields */}
+            <div className="p-3.5 rounded-xl bg-[#ECEBFF]/50 dark:bg-[#6C63FF]/10 border border-[#D8D6FF] dark:border-[#6C63FF]/30 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Ngày bắt đầu thử việc
+                </label>
+                <input
+                  type="date"
+                  value={editingCv.probation_start_date ?? ""}
+                  onChange={(e) =>
+                    setEditingCv({
+                      ...editingCv,
+                      probation_start_date: e.target.value || null,
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Thời gian thử việc (ngày)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editingCv.probation_days ?? ""}
+                  onChange={(e) =>
+                    setEditingCv({
+                      ...editingCv,
+                      probation_days: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                  placeholder="VD: 30 hoặc 60"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Kết quả thử việc
+                </label>
+                <select
+                  value={editingCv.probation_status ?? "none"}
+                  onChange={(e) =>
+                    setEditingCv({
+                      ...editingCv,
+                      probation_status: e.target.value as
+                        | "none"
+                        | "in_probation"
+                        | "passed"
+                        | "failed",
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                >
+                  <option value="none">Chưa vào thử việc</option>
+                  <option value="in_probation">Đang trong thời gian thử việc</option>
+                  <option value="passed">Đã đạt thử việc (Chính thức)</option>
+                  <option value="failed">Không đạt thử việc</option>
+                </select>
+              </div>
             </div>
 
             <div>

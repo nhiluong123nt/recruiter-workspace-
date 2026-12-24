@@ -1,53 +1,122 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { BarChart3, Download, TrendingUp } from "lucide-react";
+import { BarChart3, Clock, Download, UserCheck } from "lucide-react";
 import { buildCvsCsv } from "@/lib/csv-export";
 import { useWorkspace } from "@/lib/store";
 
-type PeriodFilter = "week" | "month" | "quarter" | "all";
-
 export default function ReportsPage() {
   const { jds, cvs, folders } = useWorkspace();
-  const [period, setPeriod] = useState<PeriodFilter>("all");
+  const currentYear = new Date().getFullYear();
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+  const [selectedMonth, setSelectedMonth] = useState<number>(0); // 0 = Tất cả tháng, 1..12 = Tháng 1..12
 
   const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
   const activeFolders = useMemo(
     () => folders.filter((f) => !f.deleted_at),
     [folders]
   );
+  const jdMap = useMemo(
+    () => new Map(activeJds.map((j) => [j.id, j])),
+    [activeJds]
+  );
 
+  // Filter CVs by Year + Month (1..12)
   const scopedCvs = useMemo(() => {
-    const now = Date.now();
-    const daysMap: Record<Exclude<PeriodFilter, "all">, number> = {
-      week: 7,
-      month: 30,
-      quarter: 90,
-    };
     return cvs.filter((c) => {
       if (c.deleted_at) return false;
-      if (period === "all") return true;
-      const diffDays = (now - new Date(c.created_at).getTime()) / (1000 * 60 * 60 * 24);
-      return diffDays <= daysMap[period];
+      const dt = new Date(c.created_at);
+      if (dt.getFullYear() !== selectedYear) return false;
+      if (selectedMonth !== 0 && dt.getMonth() + 1 !== selectedMonth) return false;
+      return true;
     });
-  }, [cvs, period]);
+  }, [cvs, selectedYear, selectedMonth]);
 
-  // Funnel stages (inspired by Lark HRM-ATS)
-  const funnel = useMemo(() => {
+  // Comprehensive Recruitment Ratios
+  const stats = useMemo(() => {
     const total = scopedCvs.length;
-    const pass = scopedCvs.filter((c) => c.verdict === "pass").length;
-    const interview = scopedCvs.filter((c) =>
-      ["interview", "offer", "hired"].includes(c.stage)
+    const passCv = scopedCvs.filter((c) => c.verdict === "pass").length;
+    const failCv = scopedCvs.filter((c) => c.verdict === "fail").length;
+
+    const attendedInterview = scopedCvs.filter((c) =>
+      ["interview", "offer", "offer_declined", "probation", "hired"].includes(
+        c.stage
+      )
     ).length;
-    const offer = scopedCvs.filter((c) =>
-      ["offer", "hired"].includes(c.stage)
+    const noShowInterview = scopedCvs.filter((c) => c.stage === "no_show").length;
+    const totalInvited = attendedInterview + noShowInterview;
+
+    const offerSent = scopedCvs.filter((c) =>
+      ["offer", "offer_declined", "probation", "hired"].includes(c.stage)
     ).length;
-    const hired = scopedCvs.filter((c) => c.stage === "hired").length;
-    const talentPool = scopedCvs.filter((c) => c.is_talent_pool).length;
-    return { total, pass, interview, offer, hired, talentPool };
+    const offerDeclined = scopedCvs.filter(
+      (c) => c.stage === "offer_declined"
+    ).length;
+    const onboarded = scopedCvs.filter((c) =>
+      ["probation", "hired"].includes(c.stage)
+    ).length;
+
+    const inProbation = scopedCvs.filter(
+      (c) => c.probation_status === "in_probation" || c.stage === "probation"
+    );
+    const passedProbation = scopedCvs.filter(
+      (c) => c.probation_status === "passed" || c.stage === "hired"
+    );
+    const failedProbation = scopedCvs.filter(
+      (c) => c.probation_status === "failed"
+    );
+    const finishedProbation = passedProbation.length + failedProbation.length;
+
+    const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+
+    return {
+      total,
+      passCv,
+      failCv,
+      passCvRate: pct(passCv, total),
+      failCvRate: pct(failCv, total),
+      attendedInterview,
+      noShowInterview,
+      attendedRate: pct(attendedInterview, totalInvited),
+      noShowRate: pct(noShowInterview, totalInvited),
+      offerSent,
+      offerDeclined,
+      onboarded,
+      offerDeclinedRate: pct(offerDeclined, offerSent),
+      onboardRate: pct(onboarded, offerSent),
+      inProbation,
+      passedProbation,
+      failedProbation,
+      probationPassRate: pct(passedProbation.length, finishedProbation),
+    };
   }, [scopedCvs]);
 
-  // Channel effectiveness table (Threads / Facebook / LinkedIn / Other)
+  // Probation remaining days calculator
+  const probationList = useMemo(() => {
+    const allProbation = cvs.filter(
+      (c) =>
+        !c.deleted_at &&
+        (c.stage === "probation" ||
+          c.stage === "hired" ||
+          (c.probation_status && c.probation_status !== "none"))
+    );
+    return allProbation.map((cv) => {
+      const days = cv.probation_days ?? 60;
+      let endDateStr = "Chưa nhập ngày bắt đầu";
+      let daysRemaining: number | null = null;
+      if (cv.probation_start_date) {
+        const start = new Date(cv.probation_start_date);
+        const end = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+        endDateStr = end.toLocaleDateString("vi-VN");
+        daysRemaining = Math.ceil(
+          (end.getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+        );
+      }
+      return { cv, days, endDateStr, daysRemaining };
+    });
+  }, [cvs]);
+
+  // Channel effectiveness
   const channelStats = useMemo(() => {
     const map = new Map<
       string,
@@ -58,7 +127,8 @@ export default function ReportsPage() {
       const cur = map.get(ch) ?? { total: 0, pass: 0, interview: 0, scoreSum: 0 };
       cur.total += 1;
       if (cv.verdict === "pass") cur.pass += 1;
-      if (["interview", "offer", "hired"].includes(cv.stage)) cur.interview += 1;
+      if (["interview", "offer", "probation", "hired"].includes(cv.stage))
+        cur.interview += 1;
       cur.scoreSum += cv.match_score;
       map.set(ch, cur);
     }
@@ -72,233 +142,295 @@ export default function ReportsPage() {
       .sort((a, b) => b.total - a.total);
   }, [scopedCvs]);
 
-  // Progress per JD
-  const jdProgress = useMemo(() => {
-    return activeJds.map((jd) => {
-      const list = scopedCvs.filter((c) => c.jd_id === jd.id);
-      const pass = list.filter((c) => c.verdict === "pass").length;
-      const hired = list.filter((c) => c.stage === "hired").length;
-      return {
-        jd,
-        totalCv: list.length,
-        passCv: pass,
-        hired,
-        target: jd.headcount ?? 1,
-      };
-    });
-  }, [activeJds, scopedCvs]);
-
   const handleExportReport = () => {
     const csv = buildCvsCsv(scopedCvs, activeJds, activeFolders);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `bao_cao_tuyen_dung_${period}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `bao_cao_tuyen_dung_${selectedYear}_T${selectedMonth || "All"}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
-
-  const passRateAll = funnel.total
-    ? Math.round((funnel.pass / funnel.total) * 100)
-    : 0;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#111111] dark:text-zinc-100">
-            Báo cáo & Hiệu suất Tuyển dụng
+            Báo cáo & Thống kê Tuyển dụng
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400">
-            Phễu chuyển đổi CV, so sánh hiệu suất các kênh (Threads / Facebook / LinkedIn) và tiến độ từng vị trí.
+            Theo dõi tỷ lệ Đạt/Fail CV, Đi PV/Không đi PV, Gửi Offer/Từ chối/Nhận việc & Tiến độ Thử việc theo từng tháng.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 bg-white dark:bg-[#111113] p-1 rounded-full border border-slate-200 dark:border-zinc-800">
-            {[
-              { key: "week", label: "7 ngày" },
-              { key: "month", label: "30 ngày" },
-              { key: "quarter", label: "Quý" },
-              { key: "all", label: "Toàn bộ" },
-            ].map((p) => (
-              <button
-                key={p.key}
-                type="button"
-                onClick={() => setPeriod(p.key as PeriodFilter)}
-                className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer ${
-                  period === p.key
-                    ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
-                    : "text-slate-600 dark:text-zinc-400"
-                }`}
-              >
-                {p.label}
-              </button>
+          <select
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(Number(e.target.value))}
+            className="px-3.5 py-2 rounded-full text-xs font-semibold bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-700"
+          >
+            {[currentYear - 1, currentYear, currentYear + 1].map((y) => (
+              <option key={y} value={y}>Năm {y}</option>
             ))}
-          </div>
+          </select>
           <button
             type="button"
             onClick={handleExportReport}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#6C63FF] hover:bg-[#5B5CE6] text-white text-xs font-medium cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" /> Xuất báo cáo Excel
+            <Download className="w-3.5 h-3.5" /> Xuất Excel
           </button>
         </div>
       </div>
 
-      {/* Top 4 KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: "Tổng CV tiếp nhận", val: funnel.total, sub: "Trong kỳ đã chọn", tone: "bg-[#ECEBFF] text-[#5B5CE6]" },
-          { label: "Tỷ lệ CV Đạt", val: `${passRateAll}%`, sub: `${funnel.pass} CV đạt tiêu chí`, tone: "bg-[#DDF3C8] text-[#1D4B1E]" },
-          { label: "Phỏng vấn & Offer", val: `${funnel.interview} / ${funnel.offer}`, sub: "Đang đi tiếp phễu", tone: "bg-[#FCE2DC] text-[#6B2618]" },
-          { label: "Talent Pool", val: funnel.talentPool, sub: "Hồ sơ tiềm năng lưu kho", tone: "bg-[#EEDDFB] text-[#3B1D5E]" },
-        ].map((k) => (
-          <div
-            key={k.label}
-            className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-5 space-y-2"
+      {/* Month 1 - 12 Selector Pills */}
+      <div className="p-3 rounded-2xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={() => setSelectedMonth(0)}
+          className={`px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer ${
+            selectedMonth === 0
+              ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
+              : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300"
+          }`}
+        >
+          Cả năm {selectedYear}
+        </button>
+        {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => setSelectedMonth(m)}
+            className={`px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer ${
+              selectedMonth === m
+                ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300"
+            }`}
           >
-            <span className={`inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${k.tone}`}>
-              {k.label}
-            </span>
-            <div className="text-3xl font-bold text-[#111111] dark:text-zinc-100">
-              {k.val}
-            </div>
-            <div className="text-xs text-slate-400">{k.sub}</div>
-          </div>
+            Tháng {m}
+          </button>
         ))}
       </div>
 
-      {/* Funnel + Channel Effectiveness */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
-          <div className="flex items-center gap-2 font-bold text-base text-[#111111] dark:text-zinc-100">
-            <TrendingUp className="w-4 h-4 text-[#6C63FF]" />
-            Phễu chuyển đổi (Recruitment Funnel)
+      {/* 4 Core Ratio Groups */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-5 space-y-2">
+          <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#ECEBFF] text-[#5B5CE6]">
+            Sàng lọc CV ({stats.total} CV)
+          </span>
+          <div className="flex items-baseline justify-between">
+            <div>
+              <div className="text-2xl font-bold text-emerald-600">{stats.passCvRate}%</div>
+              <div className="text-[11px] text-slate-500">Đạt ({stats.passCv})</div>
+            </div>
+            <div className="text-right">
+              <div className="text-2xl font-bold text-rose-600">{stats.failCvRate}%</div>
+              <div className="text-[11px] text-slate-500">Fail ({stats.failCv})</div>
+            </div>
           </div>
+        </div>
 
-          <div className="space-y-3.5">
-            {[
-              { label: "1. Tổng CV nhận", count: funnel.total, cls: "stripe-lavender" },
-              { label: "2. CV Đạt (Pass)", count: funnel.pass, cls: "stripe-mint" },
-              { label: "3. Tham gia Phỏng vấn", count: funnel.interview, cls: "stripe-lavender" },
-              { label: "4. Gửi Offer", count: funnel.offer, cls: "stripe-peach" },
-              { label: "5. Nhận việc (Hired)", count: funnel.hired, cls: "stripe-mint" },
-            ].map((step) => {
-              const pct = funnel.total
-                ? Math.round((step.count / funnel.total) * 100)
-                : 0;
-              return (
-                <div key={step.label} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="font-medium text-slate-700 dark:text-zinc-300">
-                      {step.label}
-                    </span>
-                    <span className="font-bold text-[#111111] dark:text-zinc-100">
-                      {step.count} ({pct}%)
-                    </span>
-                  </div>
-                  <div className="h-3 rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${step.cls}`}
-                      style={{ width: `${Math.max(step.count > 0 ? 10 : 0, pct)}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+        <div className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-5 space-y-2">
+          <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#EEDDFB] text-[#3B1D5E]">
+            Tham gia Phỏng vấn
+          </span>
+          <div className="flex items-baseline justify-between">
+            <div>
+              <div className="text-2xl font-bold text-[#111111] dark:text-zinc-100">
+                {stats.attendedRate}%
+              </div>
+              <div className="text-[11px] text-slate-500">Đi PV ({stats.attendedInterview})</div>
+            </div>
+            <div className="text-right">
+              <div className="text-2xl font-bold text-amber-600">{stats.noShowRate}%</div>
+              <div className="text-[11px] text-slate-500">Không đi PV ({stats.noShowInterview})</div>
+            </div>
           </div>
-        </section>
+        </div>
 
-        <section className="lg:col-span-7 rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
-          <div className="flex items-center gap-2 font-bold text-base text-[#111111] dark:text-zinc-100">
-            <BarChart3 className="w-4 h-4 text-[#6C63FF]" />
-            Hiệu suất Kênh tuyển dụng (Threads / FB / LinkedIn...)
+        <div className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-5 space-y-2">
+          <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FCE2DC] text-[#6B2618]">
+            Offer & Nhận việc ({stats.offerSent} gửi)
+          </span>
+          <div className="flex items-baseline justify-between">
+            <div>
+              <div className="text-2xl font-bold text-emerald-600">{stats.onboardRate}%</div>
+              <div className="text-[11px] text-slate-500">Nhận việc ({stats.onboarded})</div>
+            </div>
+            <div className="text-right">
+              <div className="text-2xl font-bold text-rose-600">{stats.offerDeclinedRate}%</div>
+              <div className="text-[11px] text-slate-500">Từ chối ({stats.offerDeclined})</div>
+            </div>
           </div>
+        </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-zinc-800 text-slate-500">
-                  <th className="py-2.5 font-medium">Kênh / Nguồn</th>
-                  <th className="py-2.5 font-medium text-right">Tổng CV</th>
-                  <th className="py-2.5 font-medium text-right">CV Đạt</th>
-                  <th className="py-2.5 font-medium text-right">Tỷ lệ Đạt</th>
-                  <th className="py-2.5 font-medium text-right">Điểm TB</th>
-                  <th className="py-2.5 font-medium text-right">Phỏng vấn</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                {channelStats.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-6 text-center text-slate-400">
-                      Chưa có dữ liệu CV trong kỳ này.
-                    </td>
-                  </tr>
-                ) : (
-                  channelStats.map((row) => (
-                    <tr key={row.channel}>
-                      <td className="py-3 font-semibold text-[#111111] dark:text-zinc-100">
-                        {row.channel}
-                      </td>
-                      <td className="py-3 text-right">{row.total}</td>
-                      <td className="py-3 text-right font-semibold text-emerald-600">
-                        {row.pass}
-                      </td>
-                      <td className="py-3 text-right">
-                        <span className="px-2 py-0.5 rounded-full bg-[#ECEBFF] text-[#5B5CE6] font-semibold">
-                          {row.passRate}%
-                        </span>
-                      </td>
-                      <td className="py-3 text-right">{row.avgScore}%</td>
-                      <td className="py-3 text-right">{row.interview}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+        <div className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-5 space-y-2">
+          <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#DDF3C8] text-[#1D4B1E]">
+            Kết quả Thử việc
+          </span>
+          <div className="flex items-baseline justify-between">
+            <div>
+              <div className="text-2xl font-bold text-emerald-700 dark:text-emerald-400">
+                {stats.probationPassRate}%
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Đạt ({stats.passedProbation.length}) / Chưa đạt ({stats.failedProbation.length})
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-2xl font-bold text-[#5B5CE6]">
+                {stats.inProbation.length}
+              </div>
+              <div className="text-[11px] text-slate-500">Đang thử việc</div>
+            </div>
           </div>
-        </section>
+        </div>
       </div>
 
-      {/* JD Progress vs Target */}
+      {/* Probation Tracker Table (Ai đang thử việc, còn bao lâu, ai đã đạt) */}
       <section className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
-        <h2 className="font-bold text-base text-[#111111] dark:text-zinc-100">
-          Tiến độ theo từng vị trí JD
-        </h2>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 font-bold text-base text-[#111111] dark:text-zinc-100">
+            <Clock className="w-4 h-4 text-[#6C63FF]" />
+            Theo dõi Nhân sự Thử việc (Ai còn bao lâu • Ai đã đạt)
+          </div>
+          <span className="text-xs text-slate-500">
+            Tổng {probationList.length} nhân sự nhận việc / thử việc
+          </span>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-zinc-800 text-slate-500">
+                <th className="py-2.5 font-medium">Ứng viên</th>
                 <th className="py-2.5 font-medium">Vị trí tuyển dụng</th>
-                <th className="py-2.5 font-medium">Ngành</th>
-                <th className="py-2.5 font-medium">Hạn tuyển</th>
-                <th className="py-2.5 font-medium text-right">Tổng CV</th>
-                <th className="py-2.5 font-medium text-right">CV Đạt</th>
-                <th className="py-2.5 font-medium text-right">Đã tuyển / Mục tiêu</th>
+                <th className="py-2.5 font-medium">Ngày bắt đầu</th>
+                <th className="py-2.5 font-medium">Thời hạn</th>
+                <th className="py-2.5 font-medium">Ngày hết thử việc</th>
+                <th className="py-2.5 font-medium">Thời gian còn lại</th>
+                <th className="py-2.5 font-medium text-right">Trạng thái thử việc</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-              {jdProgress.map(({ jd, totalCv, passCv, hired, target }) => (
-                <tr key={jd.id}>
-                  <td className="py-3 font-semibold text-[#111111] dark:text-zinc-100">
-                    {jd.title}
-                  </td>
-                  <td className="py-3 text-slate-500">{jd.industry || "—"}</td>
-                  <td className="py-3 text-slate-500">
-                    {jd.deadline
-                      ? new Date(jd.deadline).toLocaleDateString("vi-VN")
-                      : "Linh hoạt"}
-                  </td>
-                  <td className="py-3 text-right">{totalCv}</td>
-                  <td className="py-3 text-right font-semibold text-emerald-600">
-                    {passCv}
-                  </td>
-                  <td className="py-3 text-right font-bold">
-                    {hired} / {target}
+              {probationList.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-6 text-center text-slate-400">
+                    Chưa có nhân sự nào ở giai đoạn Thử việc / Nhận việc. (Cập nhật trạng thái trong Kho CV để theo dõi tại đây).
                   </td>
                 </tr>
-              ))}
+              ) : (
+                probationList.map(({ cv, days, endDateStr, daysRemaining }) => {
+                  const isPassed =
+                    cv.probation_status === "passed" || cv.stage === "hired";
+                  const isFailed = cv.probation_status === "failed";
+                  return (
+                    <tr key={cv.id}>
+                      <td className="py-3 font-semibold text-[#111111] dark:text-zinc-100">
+                        {cv.candidate_name || cv.cv_file_name}
+                      </td>
+                      <td className="py-3 text-slate-600 dark:text-zinc-300">
+                        {jdMap.get(cv.jd_id)?.title || "JD"}
+                      </td>
+                      <td className="py-3 text-slate-500">
+                        {cv.probation_start_date
+                          ? new Date(cv.probation_start_date).toLocaleDateString("vi-VN")
+                          : "—"}
+                      </td>
+                      <td className="py-3 text-slate-500">{days} ngày</td>
+                      <td className="py-3 text-slate-500">{endDateStr}</td>
+                      <td className="py-3 font-semibold">
+                        {isPassed ? (
+                          <span className="text-emerald-600 inline-flex items-center gap-1">
+                            <UserCheck className="w-3.5 h-3.5" /> Đã hoàn thành
+                          </span>
+                        ) : isFailed ? (
+                          <span className="text-rose-600">Dừng thử việc</span>
+                        ) : daysRemaining === null ? (
+                          <span className="text-slate-400">Chưa nhập ngày</span>
+                        ) : daysRemaining > 0 ? (
+                          <span className="text-[#5B5CE6]">
+                            Còn {daysRemaining} ngày
+                          </span>
+                        ) : (
+                          <span className="text-amber-600">
+                            Đến hạn đánh giá ({Math.abs(daysRemaining)} ngày trước)
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 text-right">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full font-semibold ${
+                            isPassed
+                              ? "bg-[#DDF3C8] text-[#1D4B1E]"
+                              : isFailed
+                              ? "bg-rose-100 text-rose-700"
+                              : "bg-[#ECEBFF] text-[#5B5CE6]"
+                          }`}
+                        >
+                          {isPassed
+                            ? "Đã đạt thử việc"
+                            : isFailed
+                            ? "Không đạt thử việc"
+                            : "Đang thử việc"}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Channel Effectiveness */}
+      <section className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
+        <div className="flex items-center gap-2 font-bold text-base text-[#111111] dark:text-zinc-100">
+          <BarChart3 className="w-4 h-4 text-[#6C63FF]" />
+          Hiệu suất Kênh tuyển dụng ({selectedMonth ? `Tháng ${selectedMonth}/${selectedYear}` : `Năm ${selectedYear}`})
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-zinc-800 text-slate-500">
+                <th className="py-2.5 font-medium">Kênh / Nguồn</th>
+                <th className="py-2.5 font-medium text-right">Tổng CV</th>
+                <th className="py-2.5 font-medium text-right">CV Đạt</th>
+                <th className="py-2.5 font-medium text-right">Tỷ lệ Đạt</th>
+                <th className="py-2.5 font-medium text-right">Điểm TB</th>
+                <th className="py-2.5 font-medium text-right">Đi PV</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+              {channelStats.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-slate-400">
+                    Chưa có dữ liệu CV trong khoảng thời gian đã chọn.
+                  </td>
+                </tr>
+              ) : (
+                channelStats.map((row) => (
+                  <tr key={row.channel}>
+                    <td className="py-3 font-semibold text-[#111111] dark:text-zinc-100">
+                      {row.channel}
+                    </td>
+                    <td className="py-3 text-right">{row.total}</td>
+                    <td className="py-3 text-right font-semibold text-emerald-600">
+                      {row.pass}
+                    </td>
+                    <td className="py-3 text-right">
+                      <span className="px-2 py-0.5 rounded-full bg-[#ECEBFF] text-[#5B5CE6] font-semibold">
+                        {row.passRate}%
+                      </span>
+                    </td>
+                    <td className="py-3 text-right">{row.avgScore}%</td>
+                    <td className="py-3 text-right">{row.interview}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

@@ -14,9 +14,21 @@ export type CvStage =
   | "new"
   | "contacted"
   | "interview"
+  | "no_show"
   | "offer"
+  | "offer_declined"
+  | "probation"
   | "hired"
   | "rejected";
+
+export type ProbationStatus = "none" | "in_probation" | "passed" | "failed";
+
+export interface SuggestedOtherJd {
+  jd_id: string;
+  jd_title: string;
+  match_score: number;
+  reason: string;
+}
 
 export type ReplyCategory =
   | "invite"
@@ -27,6 +39,8 @@ export type ReplyCategory =
   | "custom";
 
 export type PostStatus = "draft" | "published" | "expired";
+export type InterviewMode = "online" | "offline";
+export type OnlinePlatform = "google_meet" | "zoom" | "teams" | "zalo" | "other";
 export type MeetingType = "google_meet" | "zoom" | "onsite" | "phone";
 export type EventTone = "lilac" | "peach" | "mint" | "periwinkle";
 export type EventStatus = "scheduled" | "done" | "cancelled";
@@ -65,8 +79,11 @@ export interface InterviewEvent {
   date: string; // YYYY-MM-DD
   start_time: string; // HH:mm
   end_time: string; // HH:mm
+  mode?: InterviewMode;
+  online_platform?: OnlinePlatform;
   meeting_type: MeetingType;
   meeting_link: string | null;
+  offline_location?: string | null;
   color_tone: EventTone;
   status: EventStatus;
   notes: string | null;
@@ -106,7 +123,11 @@ export interface CvEvaluation {
   red_flags: string[];
   summary: string;
   suggested_questions: string[];
+  suggested_other_jds?: SuggestedOtherJd[];
   stage: CvStage;
+  probation_start_date?: string | null;
+  probation_days?: number | null;
+  probation_status?: ProbationStatus;
   recruiter_notes: string | null;
   deleted_at: string | null;
   created_at: string;

@@ -287,7 +287,7 @@ export default function DashboardPage() {
           <section className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-base text-[#111111] dark:text-zinc-100">
-                Phễu tuyển dụng
+                Tiến độ tuyển dụng
               </h2>
               <Link
                 href="/reports"

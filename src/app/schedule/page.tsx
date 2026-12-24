@@ -5,13 +5,13 @@ import {
   CalendarClock,
   CheckCircle2,
   ExternalLink,
-  Phone,
+  MapPin,
   Plus,
   Trash2,
   Video,
 } from "lucide-react";
 import { useWorkspace } from "@/lib/store";
-import type { EventTone, MeetingType } from "@/lib/types";
+import type { EventTone, InterviewMode, OnlinePlatform } from "@/lib/types";
 
 const TONE_STYLES: Record<EventTone, string> = {
   lilac: "bg-[#EEDDFB] text-[#3B1D5E] dark:bg-purple-950/60 dark:text-purple-200",
@@ -20,11 +20,12 @@ const TONE_STYLES: Record<EventTone, string> = {
   periwinkle: "bg-[#E4E6FA] text-[#282B6B] dark:bg-indigo-950/60 dark:text-indigo-200",
 };
 
-const MEETING_LABEL: Record<MeetingType, string> = {
+const ONLINE_PLATFORM_LABEL: Record<OnlinePlatform, string> = {
   google_meet: "Google Meet",
   zoom: "Zoom",
-  onsite: "Phỏng vấn trực tiếp",
-  phone: "Gọi điện sơ vấn",
+  teams: "Microsoft Teams",
+  zalo: "Zalo Call",
+  other: "Nền tảng Online khác",
 };
 
 export default function SchedulePage() {
@@ -35,7 +36,7 @@ export default function SchedulePage() {
   const [selectedDate, setSelectedDate] = useState(
     new Date().toISOString().slice(0, 10)
   );
-  const [showAllDates, setShowAllDates] = useState(true);
+  const [filterMode, setFilterMode] = useState<"all" | "date">("all");
 
   // Create form
   const [cvId, setCvId] = useState("");
@@ -44,18 +45,21 @@ export default function SchedulePage() {
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [startTime, setStartTime] = useState("10:00");
   const [endTime, setEndTime] = useState("10:45");
-  const [meetingType, setMeetingType] = useState<MeetingType>("google_meet");
+  const [mode, setMode] = useState<InterviewMode>("online");
+  const [onlinePlatform, setOnlinePlatform] =
+    useState<OnlinePlatform>("google_meet");
   const [meetingLink, setMeetingLink] = useState("");
+  const [offlineLocation, setOfflineLocation] = useState("");
   const [colorTone, setColorTone] = useState<EventTone>("lilac");
   const [notes, setNotes] = useState("");
 
   const visibleEvents = useMemo(() => {
     return events
-      .filter((e) => (showAllDates ? true : e.date === selectedDate))
+      .filter((e) => (filterMode === "all" ? true : e.date === selectedDate))
       .sort((a, b) =>
         `${a.date} ${a.start_time}`.localeCompare(`${b.date} ${b.start_time}`)
       );
-  }, [events, showAllDates, selectedDate]);
+  }, [events, filterMode, selectedDate]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,8 +73,16 @@ export default function SchedulePage() {
       date,
       start_time: startTime,
       end_time: endTime,
-      meeting_type: meetingType,
-      meeting_link: meetingLink.trim() || null,
+      mode,
+      online_platform: mode === "online" ? onlinePlatform : undefined,
+      meeting_type:
+        mode === "offline"
+          ? "onsite"
+          : onlinePlatform === "zoom"
+          ? "zoom"
+          : "google_meet",
+      meeting_link: mode === "online" ? meetingLink.trim() || null : null,
+      offline_location: mode === "offline" ? offlineLocation.trim() || null : null,
       color_tone: colorTone,
       status: "scheduled",
       notes: notes.trim() || null,
@@ -78,6 +90,7 @@ export default function SchedulePage() {
     setTitle("");
     setCandidateName("");
     setMeetingLink("");
+    setOfflineLocation("");
     setNotes("");
     setCvId("");
   };
@@ -87,18 +100,18 @@ export default function SchedulePage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#111111] dark:text-zinc-100">
-            Lịch & Thời gian Tuyển dụng
+            Lịch Phỏng vấn & Thời gian
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400">
-            Quản lý lịch phỏng vấn ứng viên, hẹn trao đổi đối tác & theo dõi hạn chót (Deadline) của từng JD.
+            Đặt lịch phỏng vấn Online (Google Meet / Zoom / Teams / Zalo + Link) hoặc Offline (địa chỉ trực tiếp) & theo dõi hạn tuyển JD.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowAllDates(true)}
+            onClick={() => setFilterMode("all")}
             className={`px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer ${
-              showAllDates
+              filterMode === "all"
                 ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
                 : "bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700"
             }`}
@@ -110,7 +123,7 @@ export default function SchedulePage() {
             value={selectedDate}
             onChange={(e) => {
               setSelectedDate(e.target.value);
-              setShowAllDates(false);
+              setFilterMode("date");
             }}
             className="px-3 py-1.5 rounded-full text-xs bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700"
           />
@@ -123,7 +136,7 @@ export default function SchedulePage() {
           <div className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
             <div className="flex items-center gap-2 font-bold text-base text-[#111111] dark:text-zinc-100">
               <CalendarClock className="w-4 h-4 text-[#6C63FF]" />
-              Dòng thời gian phỏng vấn & lịch hẹn
+              Danh sách lịch hẹn
             </div>
 
             {visibleEvents.length === 0 ? (
@@ -132,69 +145,88 @@ export default function SchedulePage() {
               </div>
             ) : (
               <div className="space-y-3">
-                {visibleEvents.map((evt) => (
-                  <div key={evt.id} className="flex items-start gap-3">
-                    <div className="w-20 shrink-0 pt-2 text-right">
-                      <div className="text-xs font-bold text-[#111111] dark:text-zinc-200 tabular-nums">
-                        {evt.start_time}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {new Date(evt.date).toLocaleDateString("vi-VN")}
-                      </div>
-                    </div>
+                {visibleEvents.map((evt) => {
+                  const isOffline =
+                    evt.mode === "offline" || evt.meeting_type === "onsite";
+                  const platformText = isOffline
+                    ? `Offline${evt.offline_location ? ` — ${evt.offline_location}` : ""}`
+                    : `Online qua ${
+                        evt.online_platform
+                          ? ONLINE_PLATFORM_LABEL[evt.online_platform]
+                          : evt.meeting_type === "zoom"
+                          ? "Zoom"
+                          : "Google Meet"
+                      }`;
 
-                    <div
-                      className={`flex-1 p-4 rounded-2xl space-y-2 ${TONE_STYLES[evt.color_tone]} ${
-                        evt.status === "done" ? "opacity-60" : ""
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="font-bold text-sm">{evt.title}</div>
-                          <div className="text-xs opacity-85">
-                            {evt.candidate_name} • {evt.start_time} – {evt.end_time} ({MEETING_LABEL[evt.meeting_type]})
+                  return (
+                    <div key={evt.id} className="flex items-start gap-3">
+                      <div className="w-20 shrink-0 pt-2 text-right">
+                        <div className="text-xs font-bold text-[#111111] dark:text-zinc-200 tabular-nums">
+                          {evt.start_time}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {new Date(evt.date).toLocaleDateString("vi-VN")}
+                        </div>
+                      </div>
+
+                      <div
+                        className={`flex-1 p-4 rounded-2xl space-y-2 ${TONE_STYLES[evt.color_tone]} ${
+                          evt.status === "done" ? "opacity-60" : ""
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-sm">{evt.title}</div>
+                            <div className="text-xs opacity-90">
+                              {evt.candidate_name} • {evt.start_time} – {evt.end_time}
+                            </div>
+                            <div className="text-xs font-medium inline-flex items-center gap-1 pt-0.5">
+                              {isOffline ? (
+                                <MapPin className="w-3.5 h-3.5" />
+                              ) : (
+                                <Video className="w-3.5 h-3.5" />
+                              )}
+                              <span>{platformText}</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {!isOffline && evt.meeting_link && (
+                              <a
+                                href={evt.meeting_link}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-2.5 py-1 rounded-full bg-white/85 dark:bg-black/30 text-[11px] font-semibold inline-flex items-center gap-1"
+                              >
+                                <ExternalLink className="w-3 h-3" /> Link họp
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateEvent(evt.id, {
+                                  status: evt.status === "done" ? "scheduled" : "done",
+                                })
+                              }
+                              className="w-7 h-7 rounded-full bg-white/80 dark:bg-black/25 flex items-center justify-center cursor-pointer"
+                              title="Đánh dấu hoàn thành"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteEvent(evt.id)}
+                              className="w-7 h-7 rounded-full bg-white/80 dark:bg-black/25 flex items-center justify-center cursor-pointer"
+                              title="Xóa lịch"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          {evt.meeting_link && (
-                            <a
-                              href={evt.meeting_link}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="w-7 h-7 rounded-full bg-white/80 dark:bg-black/25 flex items-center justify-center"
-                              title="Mở link họp"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateEvent(evt.id, {
-                                status: evt.status === "done" ? "scheduled" : "done",
-                              })
-                            }
-                            className="w-7 h-7 rounded-full bg-white/80 dark:bg-black/25 flex items-center justify-center cursor-pointer"
-                            title="Đánh dấu hoàn thành"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteEvent(evt.id)}
-                            className="w-7 h-7 rounded-full bg-white/80 dark:bg-black/25 flex items-center justify-center cursor-pointer"
-                            title="Xóa lịch"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        {evt.notes && <p className="text-xs opacity-80">{evt.notes}</p>}
                       </div>
-                      {evt.notes && (
-                        <p className="text-xs opacity-80">{evt.notes}</p>
-                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -234,7 +266,7 @@ export default function SchedulePage() {
         >
           <div className="flex items-center gap-2 font-bold text-base text-[#111111] dark:text-zinc-100">
             <Plus className="w-4 h-4 text-[#6C63FF]" />
-            Đặt lịch phỏng vấn / Hẹn mới
+            Đặt lịch phỏng vấn mới
           </div>
 
           <div className="space-y-3 text-xs">
@@ -264,12 +296,12 @@ export default function SchedulePage() {
             </div>
 
             <div>
-              <label className="block text-slate-500 mb-1">Tên cuộc hẹn / Vòng phỏng vấn *</label>
+              <label className="block text-slate-500 mb-1">Tên vòng phỏng vấn / Cuộc hẹn *</label>
               <input
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="VD: Phỏng vấn kỹ thuật vòng 1"
+                placeholder="VD: Phỏng vấn chuyên môn vòng 1"
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
               />
             </div>
@@ -315,49 +347,83 @@ export default function SchedulePage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-slate-500 mb-1">Hình thức</label>
-                <select
-                  value={meetingType}
-                  onChange={(e) => setMeetingType(e.target.value as MeetingType)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            {/* Online vs Offline selector */}
+            <div>
+              <label className="block text-slate-500 mb-1">Hình thức phỏng vấn</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMode("online")}
+                  className={`py-2 rounded-xl font-semibold border cursor-pointer ${
+                    mode === "online"
+                      ? "bg-[#111111] text-white border-[#111111] dark:bg-[#6C63FF] dark:border-[#6C63FF]"
+                      : "bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-700"
+                  }`}
                 >
-                  {Object.entries(MEETING_LABEL).map(([k, v]) => (
-                    <option key={k} value={k}>{v}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Màu thẻ lịch</label>
-                <select
-                  value={colorTone}
-                  onChange={(e) => setColorTone(e.target.value as EventTone)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  Online (Trực tuyến)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("offline")}
+                  className={`py-2 rounded-xl font-semibold border cursor-pointer ${
+                    mode === "offline"
+                      ? "bg-[#111111] text-white border-[#111111] dark:bg-[#6C63FF] dark:border-[#6C63FF]"
+                      : "bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-700"
+                  }`}
                 >
-                  <option value="lilac">Tím Pastel (Lilac)</option>
-                  <option value="peach">Cam Đào (Peach)</option>
-                  <option value="mint">Xanh Bạc Hà (Mint)</option>
-                  <option value="periwinkle">Xanh Tím (Periwinkle)</option>
-                </select>
+                  Offline (Trực tiếp)
+                </button>
               </div>
             </div>
 
-            <div>
-              <label className="block text-slate-500 mb-1">Link Google Meet / Zoom (tùy chọn)</label>
-              <div className="relative">
-                <input
-                  value={meetingLink}
-                  onChange={(e) => setMeetingLink(e.target.value)}
-                  placeholder="https://meet.google.com/..."
-                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-                />
-                {meetingType === "phone" ? (
-                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                ) : (
-                  <Video className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                )}
+            {mode === "online" ? (
+              <div className="space-y-2.5 p-3 rounded-2xl bg-[#F7F8FA] dark:bg-zinc-900">
+                <div>
+                  <label className="block text-slate-500 mb-1">Phỏng vấn Online qua nền tảng nào?</label>
+                  <select
+                    value={onlinePlatform}
+                    onChange={(e) => setOnlinePlatform(e.target.value as OnlinePlatform)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950"
+                  >
+                    {Object.entries(ONLINE_PLATFORM_LABEL).map(([k, v]) => (
+                      <option key={k} value={k}>{v}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-500 mb-1">Link phòng họp (Google Meet / Zoom / Teams...)</label>
+                  <input
+                    value={meetingLink}
+                    onChange={(e) => setMeetingLink(e.target.value)}
+                    placeholder="https://meet.google.com/..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950"
+                  />
+                </div>
               </div>
+            ) : (
+              <div className="p-3 rounded-2xl bg-[#F7F8FA] dark:bg-zinc-900">
+                <label className="block text-slate-500 mb-1">Địa chỉ / Phòng phỏng vấn trực tiếp</label>
+                <input
+                  value={offlineLocation}
+                  onChange={(e) => setOfflineLocation(e.target.value)}
+                  placeholder="VD: Tầng 5, Tòa nhà ABC, Quận 1, TP. HCM"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-slate-500 mb-1">Màu thẻ lịch</label>
+              <select
+                value={colorTone}
+                onChange={(e) => setColorTone(e.target.value as EventTone)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              >
+                <option value="lilac">Tím Pastel (Lilac)</option>
+                <option value="peach">Cam Đào (Peach)</option>
+                <option value="mint">Xanh Bạc Hà (Mint)</option>
+                <option value="periwinkle">Xanh Tím (Periwinkle)</option>
+              </select>
             </div>
 
             <div>
@@ -375,7 +441,7 @@ export default function SchedulePage() {
               type="submit"
               className="w-full py-2.5 rounded-full bg-[#111111] dark:bg-[#6C63FF] hover:opacity-90 text-white font-semibold cursor-pointer"
             >
-              Lưu vào Lịch tuyển dụng
+              Lưu vào Lịch phỏng vấn
             </button>
           </div>
         </form>

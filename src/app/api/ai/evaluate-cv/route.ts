@@ -48,6 +48,9 @@ export async function POST(req: Request) {
     }
 
     const jd = JSON.parse(jdRaw) as JobDescription;
+    const otherJdsRaw = formData.get("otherJds");
+    const otherJds =
+      typeof otherJdsRaw === "string" ? JSON.parse(otherJdsRaw) : [];
     const buffer = Buffer.from(await file.arrayBuffer());
 
     let extractedText: string | undefined;
@@ -61,7 +64,8 @@ export async function POST(req: Request) {
       buffer,
       isPdf ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       fileName,
-      extractedText
+      extractedText,
+      otherJds
     );
 
     return NextResponse.json({ data });
