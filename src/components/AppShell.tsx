@@ -11,6 +11,7 @@ import {
   CalendarClock,
   FileText,
   FolderKanban,
+  Image as ImageIcon,
   LayoutDashboard,
   MessageSquareText,
   Moon,
@@ -24,6 +25,10 @@ import { useWorkspace } from "@/lib/store";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { jds, cvs, events, darkMode, toggleDarkMode } = useWorkspace();
+
+  if (pathname === "/login") {
+    return <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#09090B]">{children}</div>;
+  }
 
   const urgentJdIds = new Set(
     jds.filter((x) => !x.deleted_at && x.status === "urgent").map((x) => x.id)
@@ -68,6 +73,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     },
     { href: "/reports", label: "Báo cáo & Thống kê", icon: BarChart3 },
     { href: "/posts", label: "Kho Bài đăng MXH", icon: Share2 },
+    { href: "/posters", label: "Poster Studio", icon: ImageIcon },
     { href: "/replies", label: "Kho Trả lời", icon: MessageSquareText },
     { href: "/archive", label: "Kho Lưu trữ CV", icon: Archive },
     { href: "/trash", label: "Thùng rác", icon: Trash2 },

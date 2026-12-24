@@ -5,6 +5,7 @@ import {
   ExternalLink,
   EyeOff,
   FilePlus2,
+  FileSpreadsheet,
   FileText,
   Filter,
   Plus,
@@ -14,6 +15,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { JdSheetImportModal } from "@/components/JdSheetImportModal";
 import { SmartCombobox } from "@/components/SmartCombobox";
 import { useWorkspace } from "@/lib/store";
 import type { JdSourceType, JdStatus, JobDescription } from "@/lib/types";
@@ -81,6 +83,7 @@ export default function JdsPage() {
   const [form, setForm] = useState(EMPTY_JD);
   const [rawPaste, setRawPaste] = useState("");
   const [showAiParse, setShowAiParse] = useState(false);
+  const [showSheetImport, setShowSheetImport] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -285,14 +288,24 @@ export default function JdsPage() {
             Chọn & gõ gợi ý Lĩnh vực / Ngành / Nguồn (tự bổ sung mới), bộ lọc đa chiều linh hoạt và bảo vệ Blind JD.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={startCreate}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium cursor-pointer"
-        >
-          <FilePlus2 className="w-4 h-4" />
-          Tạo JD mới
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowSheetImport(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-xs font-semibold cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+            Nhập từ Google Sheet
+          </button>
+          <button
+            type="button"
+            onClick={startCreate}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#111111] dark:bg-[#6C63FF] hover:opacity-90 text-white text-xs font-semibold cursor-pointer"
+          >
+            <FilePlus2 className="w-4 h-4" />
+            Tạo JD mới
+          </button>
+        </div>
       </div>
 
       {/* Filter Bar with "+ Thêm lọc" */}
@@ -794,6 +807,21 @@ export default function JdsPage() {
           </div>
         </form>
       </div>
+
+      {showSheetImport && (
+        <JdSheetImportModal
+          onClose={() => setShowSheetImport(false)}
+          onImport={(items) => {
+            items.forEach((item) => {
+              if (item.domain) addDomain(item.domain);
+              if (item.industry) addIndustry(item.industry);
+              if (item.source_name) addSource(item.source_name);
+              addJd(item);
+            });
+            setFeedback(`Đã nhập thành công ${items.length} JD từ Google Sheet vào Kho!`);
+          }}
+        />
+      )}
     </div>
   );
 }
