@@ -55,6 +55,15 @@ export type MeetingType = "google_meet" | "zoom" | "onsite" | "phone";
 export type EventTone = "lilac" | "peach" | "mint" | "periwinkle";
 export type EventStatus = "scheduled" | "done" | "cancelled";
 
+export interface RecruiterProfile {
+  recruiter_name: string;
+  apply_email: string;
+  apply_phone_zalo: string;
+  apply_instruction: string;
+  default_working_hours: string;
+  default_benefits: string;
+}
+
 export interface JobDescription {
   id: string;
   title: string;
@@ -69,6 +78,9 @@ export interface JobDescription {
   location: string;
   experience_level: string;
   salary_range: string | null;
+  working_hours?: string | null;
+  benefits?: string | null;
+  apply_instruction?: string | null;
   headcount?: number;
   deadline?: string | null;
   status: JdStatus;

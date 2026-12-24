@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import {
   DEFAULT_DOMAINS,
   DEFAULT_INDUSTRIES,
+  DEFAULT_RECRUITER_PROFILE,
   DEFAULT_SOURCES,
   SEED_CVS,
   SEED_EVENTS,
@@ -17,6 +18,7 @@ import type {
   CvFolder,
   InterviewEvent,
   JobDescription,
+  RecruiterProfile,
   ReplyTemplate,
   SocialPost,
 } from "@/lib/types";
@@ -33,12 +35,14 @@ interface WorkspaceState {
   domains: string[];
   industries: string[];
   sources: string[];
+  recruiterProfile: RecruiterProfile;
 }
 
 interface WorkspaceContextValue extends WorkspaceState {
   hydrated: boolean;
   darkMode: boolean;
   toggleDarkMode: () => void;
+  updateRecruiterProfile: (patch: Partial<RecruiterProfile>) => void;
   addDomain: (name: string) => void;
   addIndustry: (name: string) => void;
   addSource: (name: string) => void;
@@ -105,6 +109,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     domains: DEFAULT_DOMAINS,
     industries: DEFAULT_INDUSTRIES,
     sources: DEFAULT_SOURCES,
+    recruiterProfile: DEFAULT_RECRUITER_PROFILE,
   });
 
   useEffect(() => {
@@ -129,6 +134,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           domains: parsed.domains ?? DEFAULT_DOMAINS,
           industries: parsed.industries ?? DEFAULT_INDUSTRIES,
           sources: parsed.sources ?? DEFAULT_SOURCES,
+          recruiterProfile:
+            parsed.recruiterProfile ?? DEFAULT_RECRUITER_PROFILE,
         });
       }
       const savedTheme = localStorage.getItem("ai_recruiter_theme");
@@ -161,6 +168,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   };
 
   const nowIso = () => new Date().toISOString();
+
+  const updateRecruiterProfile = (patch: Partial<RecruiterProfile>) =>
+    setState((s) => ({
+      ...s,
+      recruiterProfile: { ...s.recruiterProfile, ...patch },
+    }));
 
   // Taxonomy helpers
   const addDomain = (name: string) => {
@@ -400,6 +413,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         domains: d.domains ?? DEFAULT_DOMAINS,
         industries: d.industries ?? DEFAULT_INDUSTRIES,
         sources: d.sources ?? DEFAULT_SOURCES,
+        recruiterProfile: d.recruiterProfile ?? DEFAULT_RECRUITER_PROFILE,
       });
       return { ok: true };
     } catch {
@@ -414,6 +428,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         hydrated,
         darkMode,
         toggleDarkMode,
+        updateRecruiterProfile,
         addDomain,
         addIndustry,
         addSource,

@@ -2,6 +2,8 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  Check,
+  Copy,
   ExternalLink,
   EyeOff,
   FilePlus2,
@@ -12,12 +14,16 @@ import {
   RotateCcw,
   Save,
   Search,
+  Settings2,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { JdSheetImportModal } from "@/components/JdSheetImportModal";
 import { SmartCombobox } from "@/components/SmartCombobox";
 import { useWorkspace } from "@/lib/store";
+import { cleanTextForSocialCopy } from "@/lib/text-clean";
 import type { JdSourceType, JdStatus, JobDescription } from "@/lib/types";
 
 const EMPTY_JD: Omit<
@@ -36,6 +42,9 @@ const EMPTY_JD: Omit<
   location: "",
   experience_level: "",
   salary_range: "",
+  working_hours: "",
+  benefits: "",
+  apply_instruction: "",
   status: "open",
   content_markdown: "",
   google_doc_url: "",
@@ -50,6 +59,8 @@ export default function JdsPage() {
     domains,
     industries,
     sources,
+    recruiterProfile,
+    updateRecruiterProfile,
     addDomain,
     addIndustry,
     addSource,
@@ -83,7 +94,11 @@ export default function JdsPage() {
   const [form, setForm] = useState(EMPTY_JD);
   const [rawPaste, setRawPaste] = useState("");
   const [showAiParse, setShowAiParse] = useState(false);
+  const [stripSensitive, setStripSensitive] = useState(true);
+  const [removedSensitive, setRemovedSensitive] = useState<string[]>([]);
   const [showSheetImport, setShowSheetImport] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [copiedCleanJd, setCopiedCleanJd] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -172,19 +187,73 @@ export default function JdsPage() {
       location: jd.location,
       experience_level: jd.experience_level,
       salary_range: jd.salary_range ?? "",
+      working_hours: jd.working_hours ?? recruiterProfile.default_working_hours,
+      benefits: jd.benefits ?? recruiterProfile.default_benefits,
+      apply_instruction: jd.apply_instruction ?? recruiterProfile.apply_instruction,
       status: jd.status,
       content_markdown: jd.content_markdown,
       google_doc_url: jd.google_doc_url ?? "",
       last_synced_at: jd.last_synced_at,
     });
+    setRemovedSensitive([]);
     setFeedback(null);
   };
 
   const startCreate = () => {
     setIsCreating(true);
     setSelectedId(null);
-    setForm(EMPTY_JD);
-    setFeedback(null);
+    setForm({
+      ...EMPTY_JD,
+      working_hours: recruiterProfile.default_working_hours,
+      benefits: recruiterProfile.default_benefits,
+      apply_instruction: recruiterProfile.apply_instruction,
+    });
+    setRemovedSensitive([]);
+    setFeedback("Đã điền sẵn Giờ làm, Đãi ngộ chung & Mẫu ứng tuyển của bạn!");
+  };
+
+  const handleCopyCleanJd = async () => {
+    const companyLine =
+      form.source_type === "external" && form.is_blind
+        ? form.public_company_alias?.trim() || "Doanh nghiệp đối tác (ẩn danh)"
+        : form.internal_company_name?.trim() ||
+          form.public_company_alias?.trim() ||
+          recruiterProfile.recruiter_name;
+
+    const blocks = [
+      `THÔNG TIN TUYỂN DỤNG: ${form.title || "Vị trí tuyển dụng"}`,
+      `• Đơn vị: ${companyLine}`,
+      form.location ? `• Địa điểm làm việc: ${form.location}` : null,
+      form.experience_level ? `• Kinh nghiệm: ${form.experience_level}` : null,
+      form.salary_range ? `• Mức lương: ${form.salary_range}` : null,
+      form.working_hours ? `• Thời gian làm việc: ${form.working_hours}` : null,
+      "",
+      "MÔ TẢ CÔNG VIỆC & YÊU CẦU:",
+      cleanTextForSocialCopy(form.content_markdown || ""),
+      form.benefits?.trim()
+        ? `\nĐÃI NGỘ & PHÚC LỢI:\n${cleanTextForSocialCopy(form.benefits)}`
+        : null,
+      "\nTHÔNG TIN ỨNG TUYỂN:",
+      `• Phụ trách tuyển dụng: ${recruiterProfile.recruiter_name}`,
+      recruiterProfile.apply_email
+        ? `• Email nhận CV: ${recruiterProfile.apply_email}`
+        : null,
+      recruiterProfile.apply_phone_zalo
+        ? `• SĐT / Zalo hỗ trợ: ${recruiterProfile.apply_phone_zalo}`
+        : null,
+      form.apply_instruction?.trim()
+        ? `• Yêu cầu nộp hồ sơ: ${form.apply_instruction.trim()}`
+        : recruiterProfile.apply_instruction
+        ? `• Yêu cầu nộp hồ sơ: ${recruiterProfile.apply_instruction}`
+        : null,
+    ].filter((x) => x !== null);
+
+    await navigator.clipboard.writeText(blocks.join("\n"));
+    setCopiedCleanJd(true);
+    setFeedback(
+      "Đã copy Bản JD chuẩn theo mẫu của bạn (đã ẩn thông tin nhạy cảm & sạch ký tự *, ##) — sẵn sàng gửi ứng viên!"
+    );
+    setTimeout(() => setCopiedCleanJd(false), 1800);
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -224,7 +293,7 @@ export default function JdsPage() {
       const res = await fetch("/api/ai/parse-jd", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rawText: rawPaste }),
+        body: JSON.stringify({ rawText: rawPaste, stripSensitive }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Lỗi AI");
@@ -236,14 +305,23 @@ export default function JdsPage() {
         location: json.data.location || prev.location,
         experience_level: json.data.experience_level || prev.experience_level,
         salary_range: json.data.salary_range ?? prev.salary_range,
+        working_hours:
+          json.data.working_hours ||
+          prev.working_hours ||
+          recruiterProfile.default_working_hours,
+        benefits:
+          json.data.benefits || prev.benefits || recruiterProfile.default_benefits,
+        apply_instruction:
+          prev.apply_instruction || recruiterProfile.apply_instruction,
         content_markdown: json.data.content_markdown || prev.content_markdown,
       }));
+      setRemovedSensitive(json.data.removed_sensitive_items ?? []);
       setShowAiParse(false);
       setRawPaste("");
       setFeedback(
         json.data.demo_mode
-          ? "Đã điền sơ bộ (Chế độ Demo). Thêm GEMINI_API_KEY vào .env.local để AI bóc tách sâu."
-          : "AI đã bóc tách JD xong — bạn kiểm tra lại rồi bấm Lưu JD!"
+          ? "Đã phân tích & lọc thông tin nhạy cảm (Chế độ Demo). Thêm GEMINI_API_KEY để AI phân tích sâu hơn!"
+          : "AI đã phân tích JD & tự xóa thông tin nhạy cảm, ghép sẵn thông tin ứng tuyển của bạn!"
       );
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "Lỗi gọi AI");
@@ -289,6 +367,14 @@ export default function JdsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowProfileModal(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-xs font-semibold cursor-pointer"
+          >
+            <Settings2 className="w-4 h-4 text-[#5B5CE6]" />
+            Cấu hình Mẫu của tôi
+          </button>
           <button
             type="button"
             onClick={() => setShowSheetImport(true)}
@@ -521,17 +607,32 @@ export default function JdsPage() {
               <button
                 type="button"
                 onClick={() => setShowAiParse((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-[#ECEBFF] text-[#5B5CE6] hover:bg-[#6C63FF] hover:text-white transition-colors cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                AI Bóc tách JD thô
+                Phân tích JD có sẵn
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyCleanJd}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 cursor-pointer"
+              >
+                {copiedCleanJd ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" /> Đã Copy JD sạch
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" /> Copy JD gửi ứng viên
+                  </>
+                )}
               </button>
               <button
                 type="button"
                 onClick={handleExportDoc}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer"
               >
-                Xuất file Word (.doc)
+                Xuất Word (.doc)
               </button>
               {!isCreating && selectedJd && (
                 <button
@@ -564,22 +665,32 @@ export default function JdsPage() {
           )}
 
           {showAiParse && (
-            <div className="p-3.5 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 space-y-2">
-              <div className="text-xs font-medium text-indigo-900 dark:text-indigo-200">
-                Dán nội dung JD thô (từ Email / Zalo / Google Sheet) để AI tự bóc tách:
+            <div className="p-3.5 rounded-2xl bg-[#ECEBFF]/60 dark:bg-indigo-950/30 border border-[#D8D6FF] dark:border-indigo-900 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[#111111] dark:text-indigo-200">
+                  Dán JD có sẵn từ nguồn (Google Docs / Sheet / Email / Zalo) để AI phân tích & làm sạch:
+                </span>
+                <label className="inline-flex items-center gap-1.5 font-medium text-[#5B5CE6] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={stripSensitive}
+                    onChange={(e) => setStripSensitive(e.target.checked)}
+                  />
+                  Tự động xóa thông tin nhạy cảm (tên công ty, SĐT/email/link cũ)
+                </label>
               </div>
               <textarea
                 rows={4}
                 value={rawPaste}
                 onChange={(e) => setRawPaste(e.target.value)}
-                placeholder="Dán văn bản JD vào đây..."
-                className="w-full p-2.5 text-sm rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-zinc-900"
+                placeholder="Dán nguyên văn JD có sẵn vào đây..."
+                className="w-full p-2.5 text-sm rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-zinc-900"
               />
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowAiParse(false)}
-                  className="px-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 cursor-pointer"
+                  className="px-3 py-1.5 text-xs rounded-full border border-slate-200 dark:border-zinc-700 cursor-pointer"
                 >
                   Đóng
                 </button>
@@ -587,10 +698,20 @@ export default function JdsPage() {
                   type="button"
                   disabled={aiLoading}
                   onClick={handleAiParse}
-                  className="px-3 py-1 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 cursor-pointer"
+                  className="px-4 py-1.5 text-xs font-semibold rounded-full bg-[#111111] dark:bg-[#6C63FF] text-white disabled:opacity-50 cursor-pointer"
                 >
-                  {aiLoading ? "Đang bóc tách..." : "Bóc tách ngay"}
+                  {aiLoading ? "Đang phân tích & lọc..." : "Phân tích & Xóa nhạy cảm"}
                 </button>
+              </div>
+            </div>
+          )}
+
+          {removedSensitive.length > 0 && (
+            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-200 flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <strong>Đã tự động loại bỏ thông tin nhạy cảm:</strong>{" "}
+                {removedSensitive.join(" • ")}
               </div>
             </div>
           )}
@@ -795,18 +916,165 @@ export default function JdsPage() {
 
           <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
-              Nội dung JD chi tiết (Chuẩn văn bản Google Docs / Markdown)
+              Nội dung Mô tả công việc & Yêu cầu
             </label>
             <textarea
-              rows={11}
+              rows={9}
               value={form.content_markdown}
               onChange={(e) => setForm({ ...form, content_markdown: e.target.value })}
-              placeholder="## Mô tả công việc&#10;- ...&#10;&#10;## Yêu cầu ứng viên&#10;- ...&#10;&#10;## Quyền lợi&#10;- ..."
-              className="w-full p-4 text-sm leading-relaxed rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/70 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+              placeholder="Mô tả công việc:&#10;• ...&#10;&#10;Yêu cầu ứng viên:&#10;• ..."
+              className="w-full p-4 text-sm leading-relaxed rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/70 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
             />
+          </div>
+
+          {/* Standard JD Sections: Working Hours, Benefits, Application Instructions */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                Giờ làm việc (tự điền theo Mẫu của bạn)
+              </label>
+              <input
+                value={form.working_hours ?? ""}
+                onChange={(e) => setForm({ ...form, working_hours: e.target.value })}
+                placeholder="VD: Thứ 2 – Thứ 6 (08:30 – 17:30)"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                Yêu cầu gửi hồ sơ theo mẫu (kèm mail/Zalo của bạn khi Copy)
+              </label>
+              <input
+                value={form.apply_instruction ?? ""}
+                onChange={(e) =>
+                  setForm({ ...form, apply_instruction: e.target.value })
+                }
+                placeholder="VD: Gửi CV PDF tiêu đề [Vị trí] - [Họ tên] kèm Portfolio..."
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                Đãi ngộ & Phúc lợi (tự điền theo Mẫu của bạn)
+              </label>
+              <textarea
+                rows={3}
+                value={form.benefits ?? ""}
+                onChange={(e) => setForm({ ...form, benefits: e.target.value })}
+                placeholder="• Lương tháng 13, thưởng KPI&#10;• BHXH đầy đủ..."
+                className="w-full p-3 text-xs leading-relaxed rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              />
+            </div>
           </div>
         </form>
       </div>
+
+      {/* My Recruiter Profile / Default JD Template Modal */}
+      {showProfileModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#111113] rounded-3xl border border-slate-200 dark:border-zinc-800 w-full max-w-xl p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+              <div className="font-bold text-base text-[#111111] dark:text-zinc-100">
+                Cấu hình Mẫu JD & Thông tin ứng tuyển của tôi
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(false)}
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-slate-500">
+              Lưu sẵn 1 lần để mọi JD bạn tự tạo (hoặc phân tích từ nguồn ngoài) tự động ghép đúng Email, Zalo, Giờ làm, Đãi ngộ chung & Yêu cầu nộp hồ sơ theo mẫu của riêng bạn.
+            </p>
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-slate-500 mb-1">Tên / Danh xưng Recruiter</label>
+                  <input
+                    value={recruiterProfile.recruiter_name}
+                    onChange={(e) =>
+                      updateRecruiterProfile({ recruiter_name: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-500 mb-1">Email nhận CV của bạn</label>
+                  <input
+                    value={recruiterProfile.apply_email}
+                    onChange={(e) =>
+                      updateRecruiterProfile({ apply_email: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-slate-500 mb-1">SĐT / Zalo nhận CV</label>
+                  <input
+                    value={recruiterProfile.apply_phone_zalo}
+                    onChange={(e) =>
+                      updateRecruiterProfile({ apply_phone_zalo: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-500 mb-1">Giờ làm việc mặc định</label>
+                  <input
+                    value={recruiterProfile.default_working_hours}
+                    onChange={(e) =>
+                      updateRecruiterProfile({
+                        default_working_hours: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">
+                  Yêu cầu gửi hồ sơ theo mẫu mặc định (VD: tiêu đề mail, đính kèm gì...)
+                </label>
+                <textarea
+                  rows={2}
+                  value={recruiterProfile.apply_instruction}
+                  onChange={(e) =>
+                    updateRecruiterProfile({ apply_instruction: e.target.value })
+                  }
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Đãi ngộ / Phúc lợi chung mặc định</label>
+                <textarea
+                  rows={3}
+                  value={recruiterProfile.default_benefits}
+                  onChange={(e) =>
+                    updateRecruiterProfile({ default_benefits: e.target.value })
+                  }
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowProfileModal(false);
+                  setFeedback("Đã lưu Cấu hình Mẫu JD & Thông tin ứng tuyển của bạn!");
+                }}
+                className="px-5 py-2 rounded-full bg-[#111111] dark:bg-[#6C63FF] text-white font-semibold cursor-pointer"
+              >
+                Xong & Áp dụng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showSheetImport && (
         <JdSheetImportModal

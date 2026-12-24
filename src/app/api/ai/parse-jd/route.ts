@@ -3,15 +3,18 @@ import { parseRawJd } from "@/lib/ai/gemini";
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as { rawText?: string };
+    const body = (await req.json()) as {
+      rawText?: string;
+      stripSensitive?: boolean;
+    };
     if (!body.rawText?.trim()) {
       return NextResponse.json(
-        { error: "Vui lòng dán nội dung JD thô trước khi bóc tách." },
+        { error: "Vui lòng dán nội dung JD có sẵn trước khi phân tích." },
         { status: 400 }
       );
     }
 
-    const data = await parseRawJd(body.rawText);
+    const data = await parseRawJd(body.rawText, body.stripSensitive ?? true);
     return NextResponse.json({ data });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Lỗi AI không xác định";

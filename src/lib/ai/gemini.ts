@@ -33,40 +33,88 @@ export interface ParsedJdResult {
   location: string;
   experience_level: string;
   salary_range: string | null;
+  working_hours: string | null;
+  benefits: string | null;
   content_markdown: string;
+  removed_sensitive_items?: string[];
   demo_mode?: boolean;
 }
 
-export async function parseRawJd(rawText: string): Promise<ParsedJdResult> {
+function stripSensitiveFallback(text: string): { clean: string; removed: string[] } {
+  const removed: string[] = [];
+  let clean = text;
+  const emailRegex = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+  const phoneRegex = /(?:\+84|0)(?:[\s.-]?\d){8,10}/g;
+  const urlRegex = /https?:\/\/\S+/gi;
+
+  const emails = clean.match(emailRegex);
+  if (emails) {
+    removed.push(`Email nguồn cũ (${emails.join(", ")})`);
+    clean = clean.replace(emailRegex, "[Đã ẩn email nguồn]");
+  }
+  const phones = clean.match(phoneRegex);
+  if (phones) {
+    removed.push(`SĐT nguồn cũ (${phones.join(", ")})`);
+    clean = clean.replace(phoneRegex, "[Đã ẩn SĐT nguồn]");
+  }
+  const urls = clean.match(urlRegex);
+  if (urls) {
+    removed.push(`Link nộp hồ sơ cũ (${urls.length} link)`);
+    clean = clean.replace(urlRegex, "[Đã ẩn link nguồn]");
+  }
+  return { clean, removed };
+}
+
+export async function parseRawJd(
+  rawText: string,
+  stripSensitive = true
+): Promise<ParsedJdResult> {
   const ai = getClient();
   if (!ai) {
-    const firstLine = rawText.split("\n").find((l) => l.trim())?.trim() || "Vị trí tuyển dụng mới";
+    const firstLine =
+      rawText.split("\n").find((l) => l.trim())?.trim() || "Vị trí tuyển dụng mới";
+    const { clean, removed } = stripSensitive
+      ? stripSensitiveFallback(rawText.trim())
+      : { clean: rawText.trim(), removed: [] };
     return {
       title: firstLine.slice(0, 80),
-      domain: "Công nghệ thông tin",
+      domain: "Công nghệ thông tin (IT)",
       industry: "Phần mềm / SaaS",
       location: "TP. Hồ Chí Minh",
       experience_level: "2+ năm",
       salary_range: null,
-      content_markdown: rawText.trim(),
+      working_hours: null,
+      benefits: null,
+      content_markdown: clean,
+      removed_sensitive_items: removed,
       demo_mode: true,
     };
   }
 
-  const prompt = `Bạn là trợ lý IT-BA tuyển dụng. Hãy bóc tách văn bản JD thô sau thành JSON chuẩn.
-Nếu trường nào không có trong văn bản, trả về chuỗi rỗng "" (hoặc null cho salary_range), tuyệt đối không bịa.
-Trả về ĐÚNG JSON với các key:
+  const sensitiveRule = stripSensitive
+    ? `QUY TẮC XÓA THÔNG TIN NHẠY CẢM (BẮT BUỘC):
+- Loại bỏ hoàn toàn khỏi content_markdown & benefits: tên công ty/đối tác nguồn, email/SĐT/Zalo của HR cũ, link form ứng tuyển cũ, thông tin phí dịch vụ/hoa hồng, ghi chú nội bộ.
+- Liệt kê ngắn gọn các mục nhạy cảm đã xóa vào mảng "removed_sensitive_items".`
+    : `- Giữ nguyên thông tin gốc, trả về "removed_sensitive_items": [].`;
+
+  const prompt = `Bạn là trợ lý tuyển dụng cao cấp. Hãy phân tích văn bản JD có sẵn dưới đây thành JSON chuẩn.
+Nếu trường nào không có trong văn bản, trả về "" (hoặc null cho salary_range, working_hours, benefits), tuyệt đối không bịa.
+${sensitiveRule}
+Trả về ĐÚNG JSON:
 {
   "title": "Tên vị trí",
-  "domain": "Lĩnh vực (VD: Công nghệ, Kinh doanh, Marketing, Nhân sự...)",
-  "industry": "Ngành (VD: Fintech, E-commerce, Bất động sản, Sản xuất...)",
+  "domain": "Lĩnh vực",
+  "industry": "Ngành",
   "location": "Địa điểm làm việc",
-  "experience_level": "Yêu cầu kinh nghiệm (VD: 1-2 năm, 3+ năm, Senior...)",
-  "salary_range": "Mức lương hoặc null nếu không ghi",
-  "content_markdown": "Nội dung JD đã chuẩn hóa sạch đẹp bằng Markdown (Mô tả công việc, Yêu cầu, Quyền lợi)"
+  "experience_level": "Yêu cầu kinh nghiệm",
+  "salary_range": "Mức lương hoặc null",
+  "working_hours": "Giờ làm việc hoặc null",
+  "benefits": "Đãi ngộ / Phúc lợi (dạng gạch đầu dòng •) hoặc null",
+  "content_markdown": "Mô tả công việc & Yêu cầu ứng viên sạch sẽ (dùng gạch đầu dòng •, không dính thông tin nhạy cảm)",
+  "removed_sensitive_items": ["Danh sách mục nhạy cảm đã xóa"]
 }
 
-VĂN BẢN JD THÔ:
+VĂN BẢN JD GỬI VÀO:
 ${rawText}`;
 
   const response = await ai.models.generateContent({
