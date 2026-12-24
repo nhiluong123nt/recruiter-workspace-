@@ -26,6 +26,11 @@ export type ReplyCategory =
   | "qa"
   | "custom";
 
+export type PostStatus = "draft" | "published" | "expired";
+export type MeetingType = "google_meet" | "zoom" | "onsite" | "phone";
+export type EventTone = "lilac" | "peach" | "mint" | "periwinkle";
+export type EventStatus = "scheduled" | "done" | "cancelled";
+
 export interface JobDescription {
   id: string;
   title: string;
@@ -40,6 +45,8 @@ export interface JobDescription {
   location: string;
   experience_level: string;
   salary_range: string | null;
+  headcount?: number;
+  deadline?: string | null;
   status: JdStatus;
   content_markdown: string;
   google_doc_url: string | null;
@@ -47,6 +54,23 @@ export interface JobDescription {
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface InterviewEvent {
+  id: string;
+  cv_id: string | null;
+  jd_id: string | null;
+  title: string;
+  candidate_name: string;
+  date: string; // YYYY-MM-DD
+  start_time: string; // HH:mm
+  end_time: string; // HH:mm
+  meeting_type: MeetingType;
+  meeting_link: string | null;
+  color_tone: EventTone;
+  status: EventStatus;
+  notes: string | null;
+  created_at: string;
 }
 
 export interface CvFolder {
@@ -60,6 +84,7 @@ export interface CvFolder {
 
 export interface CvEvaluation {
   id: string;
+  applicant_code?: string;
   jd_id: string;
   folder_id: string | null;
   candidate_name: string | null;
@@ -67,12 +92,14 @@ export interface CvEvaluation {
   age: number | null;
   candidate_phone: string | null;
   candidate_email: string | null;
+  social_link?: string | null;
   living_location: string | null;
   expected_salary: string | null;
   candidate_source: string | null;
   experience_summary: string | null;
   cv_file_name: string;
   verdict: CvVerdict;
+  is_talent_pool?: boolean;
   match_score: number;
   matched_criteria: string[];
   missing_criteria: string[];
@@ -95,6 +122,9 @@ export interface SocialPost {
   content: string;
   previous_content: string | null;
   hashtags: string[];
+  post_status?: PostStatus;
+  published_at?: string | null;
+  post_url?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;

@@ -6,6 +6,7 @@ import {
   DEFAULT_INDUSTRIES,
   DEFAULT_SOURCES,
   SEED_CVS,
+  SEED_EVENTS,
   SEED_FOLDERS,
   SEED_JDS,
   SEED_POSTS,
@@ -14,6 +15,7 @@ import {
 import type {
   CvEvaluation,
   CvFolder,
+  InterviewEvent,
   JobDescription,
   ReplyTemplate,
   SocialPost,
@@ -27,6 +29,7 @@ interface WorkspaceState {
   cvs: CvEvaluation[];
   posts: SocialPost[];
   replies: ReplyTemplate[];
+  events: InterviewEvent[];
   domains: string[];
   industries: string[];
   sources: string[];
@@ -39,6 +42,9 @@ interface WorkspaceContextValue extends WorkspaceState {
   addDomain: (name: string) => void;
   addIndustry: (name: string) => void;
   addSource: (name: string) => void;
+  addEvent: (evt: Omit<InterviewEvent, "id" | "created_at">) => InterviewEvent;
+  updateEvent: (id: string, patch: Partial<InterviewEvent>) => void;
+  deleteEvent: (id: string) => void;
   // JD CRUD
   addJd: (jd: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updated_at">) => JobDescription;
   updateJd: (id: string, patch: Partial<JobDescription>) => void;
@@ -89,6 +95,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     cvs: SEED_CVS,
     posts: SEED_POSTS,
     replies: SEED_REPLIES,
+    events: SEED_EVENTS,
     domains: DEFAULT_DOMAINS,
     industries: DEFAULT_INDUSTRIES,
     sources: DEFAULT_SOURCES,
@@ -112,6 +119,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           cvs: parsed.cvs ?? SEED_CVS,
           posts: parsed.posts ?? SEED_POSTS,
           replies: parsed.replies ?? SEED_REPLIES,
+          events: parsed.events ?? SEED_EVENTS,
           domains: parsed.domains ?? DEFAULT_DOMAINS,
           industries: parsed.industries ?? DEFAULT_INDUSTRIES,
           sources: parsed.sources ?? DEFAULT_SOURCES,
@@ -225,10 +233,31 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const purgeFolder = (id: string) =>
     setState((s) => ({ ...s, folders: s.folders.filter((f) => f.id !== id) }));
 
+  // Event CRUD
+  const addEvent: WorkspaceContextValue["addEvent"] = (input) => {
+    const item: InterviewEvent = {
+      ...input,
+      id: makeId("evt"),
+      created_at: nowIso(),
+    };
+    setState((s) => ({ ...s, events: [item, ...s.events] }));
+    return item;
+  };
+  const updateEvent: WorkspaceContextValue["updateEvent"] = (id, patch) =>
+    setState((s) => ({
+      ...s,
+      events: s.events.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+    }));
+  const deleteEvent = (id: string) =>
+    setState((s) => ({ ...s, events: s.events.filter((e) => e.id !== id) }));
+
   // CV actions
   const addCv: WorkspaceContextValue["addCv"] = (input) => {
+    const nextNum = state.cvs.length + 1;
     const item: CvEvaluation = {
       ...input,
+      applicant_code:
+        input.applicant_code || `UV-${String(nextNum).padStart(3, "0")}`,
       id: makeId("cv"),
       deleted_at: null,
       created_at: nowIso(),
@@ -318,6 +347,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         addDomain,
         addIndustry,
         addSource,
+        addEvent,
+        updateEvent,
+        deleteEvent,
         addJd,
         updateJd,
         softDeleteJd,

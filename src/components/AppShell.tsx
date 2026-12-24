@@ -4,12 +4,16 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BarChart3,
+  Bell,
   Briefcase,
+  CalendarClock,
   FileText,
   FolderKanban,
   LayoutDashboard,
   MessageSquareText,
   Moon,
+  Search,
   Share2,
   Sun,
   Trash2,
@@ -18,13 +22,17 @@ import { useWorkspace } from "@/lib/store";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { jds, cvs, posts, replies, folders, darkMode, toggleDarkMode } =
+  const { jds, cvs, posts, replies, folders, events, darkMode, toggleDarkMode } =
     useWorkspace();
 
   const activeJds = jds.filter((x) => !x.deleted_at).length;
   const activeCvs = cvs.filter((x) => !x.deleted_at).length;
   const activePosts = posts.filter((x) => !x.deleted_at).length;
   const activeReplies = replies.filter((x) => !x.deleted_at).length;
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayEvents = events.filter(
+    (e) => e.date === todayStr && e.status === "scheduled"
+  ).length;
   const trashCount =
     jds.filter((x) => x.deleted_at).length +
     cvs.filter((x) => x.deleted_at).length +
@@ -35,31 +43,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navItems = [
     { href: "/dashboard", label: "Tổng quan", icon: LayoutDashboard, count: null },
     { href: "/jds", label: "Kho JD", icon: FileText, count: activeJds },
-    { href: "/cvs", label: "Kho CV & Thư mục", icon: FolderKanban, count: activeCvs },
+    { href: "/cvs", label: "Ứng viên & CV", icon: FolderKanban, count: activeCvs },
+    { href: "/schedule", label: "Lịch & Thời gian", icon: CalendarClock, count: todayEvents },
+    { href: "/reports", label: "Báo cáo & Phễu", icon: BarChart3, count: null },
     { href: "/posts", label: "Kho Bài đăng MXH", icon: Share2, count: activePosts },
-    { href: "/replies", label: "Kho Trả lời Ứng viên", icon: MessageSquareText, count: activeReplies },
+    { href: "/replies", label: "Kho Trả lời", icon: MessageSquareText, count: activeReplies },
     { href: "/trash", label: "Thùng rác", icon: Trash2, count: trashCount },
   ];
 
   return (
-    <div className="min-h-screen flex bg-[#F8FAFC] dark:bg-[#09090B]">
-      {/* Sidebar */}
-      <aside className="w-64 shrink-0 border-r border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111113] flex flex-col">
-        <div className="h-16 px-5 flex items-center gap-2.5 border-b border-slate-200 dark:border-zinc-800">
-          <div className="w-8 h-8 rounded-lg bg-[#2563EB] text-white flex items-center justify-center shadow-xs">
+    <div className="min-h-screen flex bg-[#F7F8FA] dark:bg-[#09090B]">
+      {/* Dribbble RecruitApp-inspired Sidebar */}
+      <aside className="w-64 shrink-0 border-r border-slate-200/80 dark:border-zinc-800 bg-white dark:bg-[#111113] flex flex-col">
+        <div className="h-18 px-5 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[#111111] dark:bg-[#6C63FF] text-white flex items-center justify-center shadow-xs">
             <Briefcase className="w-4 h-4" />
           </div>
           <div>
-            <div className="font-semibold text-sm leading-tight text-slate-900 dark:text-zinc-100">
-              Recruiter Hub
+            <div className="font-bold text-base tracking-tight text-[#111111] dark:text-zinc-100">
+              RecruitApp
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-              AI Workspace • R1
-            </div>
+            <div className="text-[11px] text-slate-400">AI HR Workspace</div>
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="flex-1 px-3 py-2 space-y-1">
           {navItems.map((item) => {
             const active =
               pathname === item.href ||
@@ -69,10 +77,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`flex items-center justify-between px-3.5 py-2.5 rounded-full text-sm font-medium transition-all ${
                   active
-                    ? "bg-blue-50 text-[#2563EB] dark:bg-blue-950/50 dark:text-blue-400"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-100"
+                    ? "bg-[#ECEBFF] text-[#5B5CE6] dark:bg-[#6C63FF]/20 dark:text-[#A5A1FF]"
+                    : "text-slate-600 hover:bg-slate-100/80 hover:text-[#111111] dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-100"
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -81,9 +89,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
                 {item.count !== null && item.count > 0 && (
                   <span
-                    className={`text-xs px-2 py-0.5 rounded-full ${
+                    className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
                       active
-                        ? "bg-blue-100 text-[#2563EB] dark:bg-blue-900/60 dark:text-blue-300"
+                        ? "bg-[#6C63FF] text-white"
                         : "bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400"
                     }`}
                   >
@@ -95,27 +103,73 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-200 dark:border-zinc-800 space-y-2">
+        <div className="p-4 space-y-2.5">
+          <div className="p-3.5 rounded-2xl bg-[#ECEBFF]/70 dark:bg-[#6C63FF]/15 space-y-2">
+            <div className="text-xs font-semibold text-[#111111] dark:text-zinc-100">
+              Báo cáo tuyển dụng
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-relaxed">
+              Xem phễu chuyển đổi CV & hiệu suất Threads / FB / LinkedIn.
+            </p>
+            <Link
+              href="/reports"
+              className="block text-center py-1.5 rounded-full bg-[#6C63FF] hover:bg-[#5B5CE6] text-white text-xs font-medium transition-colors"
+            >
+              Mở Báo cáo
+            </Link>
+          </div>
+
           <button
             type="button"
             onClick={toggleDarkMode}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-full text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
           >
-            <span className="flex items-center gap-2">
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              {darkMode ? "Chế độ Sáng" : "Chế độ Tối"}
-            </span>
+            {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            {darkMode ? "Chế độ Sáng" : "Chế độ Tối"}
           </button>
-          <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-zinc-900 text-[11px] text-slate-500 dark:text-zinc-400">
-            Lưu trữ cục bộ sẵn sàng • Kết nối Supabase & Gemini qua <code className="font-mono">.env.local</code>
-          </div>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 min-w-0 overflow-y-auto">
-        <div className="max-w-7xl mx-auto p-6 md:p-8">{children}</div>
-      </main>
+      {/* Main area with Dribbble-style Topbar */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="h-16 px-6 md:px-8 flex items-center justify-between gap-4 bg-[#F7F8FA]/80 dark:bg-[#09090B]/80 backdrop-blur-sm sticky top-0 z-20">
+          <Link
+            href="/jds"
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-white dark:bg-[#111113] border border-slate-200/80 dark:border-zinc-800 text-xs text-slate-400 w-72 hover:border-slate-300 transition-colors"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>Tìm nhanh JD, ứng viên, bài đăng...</span>
+          </Link>
+
+          <div className="flex items-center gap-3">
+            <Link
+              href="/schedule"
+              className="relative w-9 h-9 rounded-full bg-white dark:bg-[#111113] border border-slate-200/80 dark:border-zinc-800 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:border-slate-300"
+              title="Lịch hôm nay"
+            >
+              <Bell className="w-4 h-4" />
+              {todayEvents > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#6C63FF]" />
+              )}
+            </Link>
+            <div className="flex items-center gap-2.5 pl-2">
+              <div className="w-9 h-9 rounded-full bg-[#ECEBFF] text-[#5B5CE6] font-bold text-xs flex items-center justify-center">
+                HR
+              </div>
+              <div className="hidden sm:block leading-tight">
+                <div className="text-xs font-semibold text-[#111111] dark:text-zinc-100">
+                  HR Manager
+                </div>
+                <div className="text-[11px] text-slate-400">Cá nhân • Free Tier</div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto px-6 md:px-8 pb-10">
+          <div className="max-w-7xl mx-auto">{children}</div>
+        </main>
+      </div>
     </div>
   );
 }

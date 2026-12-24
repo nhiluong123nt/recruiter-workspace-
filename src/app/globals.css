@@ -4,7 +4,7 @@
 
 @layer base {
   body {
-    @apply bg-[#F8FAFC] text-[#0F172A] antialiased transition-colors duration-150;
+    @apply bg-[#F7F8FA] text-[#111111] antialiased transition-colors duration-150;
     font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   }
 
@@ -18,4 +18,34 @@
   h4 {
     font-family: "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif;
   }
+}
+
+.stripe-lavender {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #6C63FF,
+    #6C63FF 6px,
+    #857EFF 6px,
+    #857EFF 12px
+  );
+}
+
+.stripe-mint {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #22C55E,
+    #22C55E 6px,
+    #4ADE80 6px,
+    #4ADE80 12px
+  );
+}
+
+.stripe-peach {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #F97316,
+    #F97316 6px,
+    #FB923C 6px,
+    #FB923C 12px
+  );
 }

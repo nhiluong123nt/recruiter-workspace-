@@ -1,220 +1,382 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  AlertCircle,
-  CheckCircle2,
+  CalendarClock,
   FilePlus2,
-  FolderKanban,
-  MessageSquareText,
-  Share2,
-  XCircle,
+  Mail,
+  Phone,
+  Plus,
+  Video,
 } from "lucide-react";
 import { useWorkspace } from "@/lib/store";
+import type { EventTone } from "@/lib/types";
+
+const TONE_STYLES: Record<EventTone, string> = {
+  lilac: "bg-[#EEDDFB] text-[#3B1D5E] dark:bg-purple-950/60 dark:text-purple-200",
+  peach: "bg-[#FCE2DC] text-[#6B2618] dark:bg-orange-950/60 dark:text-orange-200",
+  mint: "bg-[#DDF3C8] text-[#1D4B1E] dark:bg-emerald-950/60 dark:text-emerald-200",
+  periwinkle: "bg-[#E4E6FA] text-[#282B6B] dark:bg-indigo-950/60 dark:text-indigo-200",
+};
 
 export default function DashboardPage() {
-  const { jds, cvs, posts, replies } = useWorkspace();
+  const { jds, cvs, events } = useWorkspace();
+  const [applicantTab, setApplicantTab] = useState<
+    "all" | "pass" | "interview" | "talent_pool"
+  >("all");
 
-  const activeJds = jds.filter((j) => !j.deleted_at);
-  const urgentJds = activeJds.filter((j) => j.status === "urgent");
-  const activeCvs = cvs.filter((c) => !c.deleted_at);
-  const passCvs = activeCvs.filter((c) => c.verdict === "pass");
-  const failCvs = activeCvs.filter((c) => c.verdict === "fail");
-  const activePosts = posts.filter((p) => !p.deleted_at);
-  const activeReplies = replies.filter((r) => !r.deleted_at);
+  const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
+  const activeCvs = useMemo(() => cvs.filter((c) => !c.deleted_at), [cvs]);
+  const jdMap = useMemo(
+    () => new Map(activeJds.map((j) => [j.id, j])),
+    [activeJds]
+  );
 
-  const jdMap = new Map(activeJds.map((j) => [j.id, j.title]));
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayEvents = useMemo(
+    () =>
+      events
+        .filter((e) => e.date === todayStr && e.status !== "cancelled")
+        .sort((a, b) => a.start_time.localeCompare(b.start_time)),
+    [events, todayStr]
+  );
+
+  const displayEvents =
+    todayEvents.length > 0 ? todayEvents : events.slice(0, 3);
+
+  const filteredApplicants = useMemo(() => {
+    if (applicantTab === "pass")
+      return activeCvs.filter((c) => c.verdict === "pass");
+    if (applicantTab === "interview")
+      return activeCvs.filter((c) => c.stage === "interview");
+    if (applicantTab === "talent_pool")
+      return activeCvs.filter((c) => c.is_talent_pool);
+    return activeCvs;
+  }, [activeCvs, applicantTab]);
+
+  const passCount = activeCvs.filter((c) => c.verdict === "pass").length;
+  const interviewCount = activeCvs.filter((c) => c.stage === "interview").length;
+  const talentPoolCount = activeCvs.filter((c) => c.is_talent_pool).length;
+  const totalCv = Math.max(activeCvs.length, 1);
 
   return (
     <div className="space-y-6">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-            Tổng quan Tuyển dụng
+          <h1 className="text-2xl font-bold text-[#111111] dark:text-zinc-100">
+            Dashboard Tuyển dụng
           </h1>
-          <p className="text-sm text-slate-500 dark:text-zinc-400 mt-1">
-            Theo dõi nhanh JD đang mở, kết quả đánh giá CV và truy cập tức thì kho nội dung.
+          <p className="text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
+            Hôm nay, {new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
-            href="/jds?new=1"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium transition-colors"
+            href="/schedule"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-700 text-xs font-medium hover:border-slate-300"
           >
-            <FilePlus2 className="w-4 h-4" />
-            Thêm JD mới
+            <Plus className="w-3.5 h-3.5" /> Thêm lịch PV
           </Link>
           <Link
-            href="/cvs"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-sm font-medium transition-colors"
+            href="/jds"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#111111] dark:bg-[#6C63FF] hover:opacity-90 text-white text-xs font-medium"
           >
-            <FolderKanban className="w-4 h-4 text-[#2563EB]" />
-            Chấm CV nhanh
+            <FilePlus2 className="w-3.5 h-3.5" /> Thêm JD mới
           </Link>
         </div>
       </div>
 
-      {/* KPI Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800">
-          <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-            JD Đang quản lý
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-3xl font-bold text-slate-900 dark:text-zinc-100">
-              {activeJds.length}
-            </span>
-            <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-              <AlertCircle className="w-3.5 h-3.5" />
-              {urgentJds.length} Gấp
-            </span>
-          </div>
-        </div>
-
-        <div className="p-5 rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800">
-          <div className="text-xs font-medium text-slate-500 dark:text-zinc-400">
-            CV Đã đánh giá
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-3xl font-bold text-slate-900 dark:text-zinc-100">
-              {activeCvs.length}
-            </span>
-            <div className="flex items-center gap-2 text-xs font-medium">
-              <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="w-3.5 h-3.5" /> {passCvs.length} Đạt
-              </span>
-              <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
-                <XCircle className="w-3.5 h-3.5" /> {failCvs.length} Loại
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <Link
-          href="/posts"
-          className="p-5 rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 hover:border-blue-300 dark:hover:border-blue-800 transition-colors"
-        >
-          <div className="text-xs font-medium text-slate-500 dark:text-zinc-400 flex items-center justify-between">
-            <span>Kho Bài đăng MXH</span>
-            <Share2 className="w-4 h-4 text-[#2563EB]" />
-          </div>
-          <div className="mt-2 text-3xl font-bold text-slate-900 dark:text-zinc-100">
-            {activePosts.length}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-            Threads • Facebook • LinkedIn
-          </div>
-        </Link>
-
-        <Link
-          href="/replies"
-          className="p-5 rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 hover:border-blue-300 dark:hover:border-blue-800 transition-colors"
-        >
-          <div className="text-xs font-medium text-slate-500 dark:text-zinc-400 flex items-center justify-between">
-            <span>Kho Mẫu Trả lời</span>
-            <MessageSquareText className="w-4 h-4 text-[#2563EB]" />
-          </div>
-          <div className="mt-2 text-3xl font-bold text-slate-900 dark:text-zinc-100">
-            {activeReplies.length}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-            Có biến tự điền & AI tối ưu
-          </div>
-        </Link>
-      </div>
-
-      {/* Two columns: Recent JDs & Recent CVs */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-slate-900 dark:text-zinc-100">
-              JD Đang tuyển gần đây
-            </h2>
-            <Link href="/jds" className="text-xs font-medium text-[#2563EB] hover:underline">
-              Xem tất cả →
-            </Link>
-          </div>
-          <div className="space-y-3">
-            {activeJds.slice(0, 5).map((jd) => (
+      {/* Dribbble 2-Column Bento Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* LEFT COLUMN (7 cols): Schedule Timeline + Applicants Bento */}
+        <div className="lg:col-span-7 space-y-6">
+          {/* Today's Schedule Timeline */}
+          <section className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CalendarClock className="w-4 h-4 text-[#6C63FF]" />
+                <h2 className="font-bold text-base text-[#111111] dark:text-zinc-100">
+                  Lịch phỏng vấn & Hẹn hôm nay
+                </h2>
+              </div>
               <Link
-                key={jd.id}
-                href={`/jds?id=${jd.id}`}
-                className="block p-3.5 rounded-lg border border-slate-100 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-900 transition-colors"
+                href="/schedule"
+                className="text-xs font-medium text-[#5B5CE6] hover:underline"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-medium text-sm text-slate-900 dark:text-zinc-100 truncate">
-                    {jd.title}
+                Quản lý lịch →
+              </Link>
+            </div>
+
+            {displayEvents.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-400">
+                Chưa có lịch hẹn nào hôm nay.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {displayEvents.map((evt) => (
+                  <div key={evt.id} className="flex items-center gap-4">
+                    <div className="w-14 shrink-0 text-xs font-medium text-slate-400 tabular-nums">
+                      {evt.start_time}
+                    </div>
+                    <div
+                      className={`flex-1 flex items-center justify-between gap-3 px-4 py-3 rounded-2xl ${TONE_STYLES[evt.color_tone]}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm truncate">
+                          {evt.candidate_name}
+                        </div>
+                        <div className="text-xs opacity-80 truncate">
+                          {evt.title} • {evt.start_time} – {evt.end_time}
+                        </div>
+                      </div>
+                      <span className="shrink-0 w-8 h-8 rounded-full bg-white/80 dark:bg-black/25 flex items-center justify-center">
+                        {evt.meeting_type === "phone" ? (
+                          <Phone className="w-3.5 h-3.5" />
+                        ) : (
+                          <Video className="w-3.5 h-3.5" />
+                        )}
+                      </span>
+                    </div>
                   </div>
-                  <span
-                    className={`shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                      jd.status === "urgent"
-                        ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                        : "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Applicants Bento Card with Black Active Pill Tabs */}
+          <section className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-bold text-base text-[#111111] dark:text-zinc-100">
+                Ứng viên gần đây
+              </h2>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { key: "all", label: "Tất cả" },
+                  { key: "pass", label: "Đạt CV" },
+                  { key: "interview", label: "Phỏng vấn" },
+                  { key: "talent_pool", label: "Talent Pool" },
+                ].map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() =>
+                      setApplicantTab(
+                        t.key as "all" | "pass" | "interview" | "talent_pool"
+                      )
+                    }
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                      applicantTab === t.key
+                        ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300"
                     }`}
                   >
-                    {jd.status === "urgent" ? "Gấp" : "Đang tuyển"}
-                  </span>
-                </div>
-                <div className="mt-1.5 flex flex-wrap gap-2 text-xs text-slate-500 dark:text-zinc-400">
-                  <span>{jd.source_type === "external" ? "Nguồn ngoài (Ẩn danh)" : "Nội bộ"}</span>
-                  <span>•</span>
-                  <span>{jd.location || "Chưa rõ địa điểm"}</span>
-                  <span>•</span>
-                  <span>{jd.experience_level || "Linh hoạt"}</span>
-                </div>
-              </Link>
-            ))}
-          </div>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {filteredApplicants.slice(0, 4).map((cv, idx) => {
+                const jd = jdMap.get(cv.jd_id);
+                const highlighted = idx === 0;
+                const initials = (cv.candidate_name || "UV")
+                  .split(" ")
+                  .slice(-2)
+                  .map((w) => w[0])
+                  .join("")
+                  .toUpperCase();
+                return (
+                  <div
+                    key={cv.id}
+                    className={`p-4 rounded-2xl border transition-colors space-y-3 ${
+                      highlighted
+                        ? "bg-[#ECEBFF]/80 border-[#D8D6FF] dark:bg-[#6C63FF]/15 dark:border-[#6C63FF]/40"
+                        : "bg-[#F7F8FA] border-slate-100 dark:bg-zinc-900/70 dark:border-zinc-800"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-full bg-white dark:bg-zinc-800 font-bold text-xs text-[#5B5CE6] flex items-center justify-center shrink-0">
+                          {initials}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-[#111111] dark:text-zinc-100 truncate">
+                            {cv.candidate_name || "(Chưa rõ tên)"}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {cv.candidate_email || cv.candidate_phone || cv.cv_file_name}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-xs font-bold text-[#5B5CE6]">
+                        {cv.match_score}%
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-2.5 py-1 rounded-full bg-[#111111] text-white text-[11px] font-medium truncate max-w-[160px]">
+                        {jd?.title || "Vị trí"}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <Link
+                          href={`/replies?cvId=${cv.id}`}
+                          className="w-7 h-7 rounded-full bg-white dark:bg-zinc-800 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-[#6C63FF]"
+                          title="Nhắn phản hồi"
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         </div>
 
-        <div className="rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-slate-900 dark:text-zinc-100">
-              CV Mới đánh giá
-            </h2>
-            <Link href="/cvs" className="text-xs font-medium text-[#2563EB] hover:underline">
-              Mở Kho CV →
-            </Link>
-          </div>
-          <div className="space-y-3">
-            {activeCvs.slice(0, 5).map((cv) => (
+        {/* RIGHT COLUMN (5 cols): Trend Chart + Analytics Striped Bars + Urgent JDs */}
+        <div className="lg:col-span-5 space-y-6">
+          {/* Recruitment Activity Spline Card */}
+          <section className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-base text-[#111111] dark:text-zinc-100">
+                Hiệu suất sàng lọc CV
+              </h2>
+              <span className="px-3 py-1 rounded-full bg-[#111111] text-white text-xs font-semibold">
+                {activeCvs.length} CV
+              </span>
+            </div>
+
+            {/* Clean SVG Spline Chart */}
+            <div className="h-32 w-full relative">
+              <svg viewBox="0 0 320 110" className="w-full h-full overflow-visible">
+                <defs>
+                  <linearGradient id="splineFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#6C63FF" stopOpacity="0.28" />
+                    <stop offset="100%" stopColor="#6C63FF" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M0 85 C 45 70, 75 95, 115 55 C 155 15, 195 65, 235 35 C 275 10, 295 45, 320 25 L 320 110 L 0 110 Z"
+                  fill="url(#splineFill)"
+                />
+                <path
+                  d="M0 85 C 45 70, 75 95, 115 55 C 155 15, 195 65, 235 35 C 275 10, 295 45, 320 25"
+                  fill="none"
+                  stroke="#6C63FF"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+                <circle cx="235" cy="35" r="5" fill="#111111" stroke="#FFFFFF" strokeWidth="2" />
+              </svg>
+              <div className="flex justify-between text-[10px] text-slate-400 mt-1">
+                <span>T2</span>
+                <span>T3</span>
+                <span>T4</span>
+                <span>T5</span>
+                <span>T6</span>
+                <span>T7</span>
+              </div>
+            </div>
+          </section>
+
+          {/* Analytics Striped Progress Bars (Dribbble style) */}
+          <section className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-base text-[#111111] dark:text-zinc-100">
+                Phễu tuyển dụng
+              </h2>
               <Link
-                key={cv.id}
-                href="/cvs"
-                className="block p-3.5 rounded-lg border border-slate-100 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-900 transition-colors"
+                href="/reports"
+                className="text-xs font-medium text-[#5B5CE6] hover:underline"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-medium text-sm text-slate-900 dark:text-zinc-100">
-                    {cv.candidate_name || "(Chưa rõ tên — nhập tay)"}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                      {cv.match_score}%
-                    </span>
-                    <span
-                      className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                        cv.verdict === "pass"
-                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                          : cv.verdict === "fail"
-                          ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
-                          : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                      }`}
-                    >
-                      {cv.verdict === "pass"
-                        ? "Đạt"
-                        : cv.verdict === "fail"
-                        ? "Không đạt"
-                        : "Xem thêm"}
-                    </span>
-                  </div>
-                </div>
-                <div className="mt-1 text-xs text-slate-500 dark:text-zinc-400 truncate">
-                  {jdMap.get(cv.jd_id) || "JD"} • {new Date(cv.created_at).toLocaleDateString("vi-VN")}
-                </div>
+                Xem báo cáo →
               </Link>
-            ))}
-          </div>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <div className="flex items-baseline justify-between mb-1.5">
+                  <span className="text-2xl font-bold text-[#111111] dark:text-zinc-100">
+                    {passCount}
+                  </span>
+                  <span className="text-xs text-slate-500">CV Đạt tiêu chí</span>
+                </div>
+                <div className="h-3.5 rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full stripe-mint"
+                    style={{ width: `${Math.max(12, Math.round((passCount / totalCv) * 100))}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-baseline justify-between mb-1.5">
+                  <span className="text-2xl font-bold text-[#111111] dark:text-zinc-100">
+                    {interviewCount}
+                  </span>
+                  <span className="text-xs text-slate-500">Đang phỏng vấn</span>
+                </div>
+                <div className="h-3.5 rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full stripe-lavender"
+                    style={{ width: `${Math.max(12, Math.round((interviewCount / totalCv) * 100))}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-baseline justify-between mb-1.5">
+                  <span className="text-2xl font-bold text-[#111111] dark:text-zinc-100">
+                    {talentPoolCount}
+                  </span>
+                  <span className="text-xs text-slate-500">Talent Pool (Lưu kho)</span>
+                </div>
+                <div className="h-3.5 rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full stripe-peach"
+                    style={{ width: `${Math.max(12, Math.round((talentPoolCount / totalCv) * 100))}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Urgent JDs & Deadlines */}
+          <section className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-3">
+            <h2 className="font-bold text-base text-[#111111] dark:text-zinc-100">
+              JD Đang mở & Hạn tuyển
+            </h2>
+            <div className="space-y-2.5">
+              {activeJds.slice(0, 3).map((jd) => (
+                <div
+                  key={jd.id}
+                  className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#F7F8FA] dark:bg-zinc-900"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-xs text-[#111111] dark:text-zinc-100 truncate">
+                      {jd.title}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Cần: {jd.headcount ?? 1} người • Hạn:{" "}
+                      {jd.deadline
+                        ? new Date(jd.deadline).toLocaleDateString("vi-VN")
+                        : "Linh hoạt"}
+                    </div>
+                  </div>
+                  <Link
+                    href="/jds"
+                    className="shrink-0 px-3 py-1 rounded-full bg-[#111111] dark:bg-[#6C63FF] text-white text-[11px] font-medium"
+                  >
+                    Mở JD
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       </div>
     </div>

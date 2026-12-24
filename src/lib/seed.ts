@@ -1,12 +1,14 @@
 import type {
   CvEvaluation,
   CvFolder,
+  InterviewEvent,
   JobDescription,
   ReplyTemplate,
   SocialPost,
 } from "@/lib/types";
 
 const now = new Date().toISOString();
+const todayStr = now.slice(0, 10);
 
 export const DEFAULT_DOMAINS: string[] = [
   "Công nghệ thông tin (IT)",
@@ -56,6 +58,8 @@ export const SEED_JDS: JobDescription[] = [
     location: "TP. Hồ Chí Minh",
     experience_level: "3+ năm",
     salary_range: "30 - 45 triệu VNĐ",
+    headcount: 2,
+    deadline: "2027-01-15",
     status: "urgent",
     content_markdown:
       "## Mô tả công việc\n- Phát triển sản phẩm web nền tảng Next.js, TypeScript và PostgreSQL.\n- Tối ưu hiệu năng API và trải nghiệm người dùng.\n\n## Yêu cầu\n- Từ 3 năm kinh nghiệm React/Next.js và Node.js.\n- Hiểu rõ thiết kế CSDL quan hệ & Git workflow.\n\n## Quyền lợi\n- Lương tháng 13, thưởng hiệu suất, làm việc Hybrid linh hoạt.",
@@ -79,6 +83,8 @@ export const SEED_JDS: JobDescription[] = [
     location: "Hà Nội",
     experience_level: "4+ năm",
     salary_range: "25 - 40 triệu + Hoa hồng",
+    headcount: 1,
+    deadline: "2027-01-30",
     status: "open",
     content_markdown:
       "## Mô tả công việc\n- Xây dựng và mở rộng tệp khách hàng doanh nghiệp B2B.\n- Quản lý đội ngũ 4-6 nhân viên kinh doanh.\n\n## Yêu cầu\n- Tối thiểu 4 năm kinh nghiệm B2B Sales, có 1 năm ở vị trí Leader.\n- Kỹ năng đàm phán, thuyết trình và lập kế hoạch doanh số tốt.",
@@ -120,6 +126,7 @@ export const SEED_FOLDERS: CvFolder[] = [
 export const SEED_CVS: CvEvaluation[] = [
   {
     id: "cv-demo-1",
+    applicant_code: "UV-001",
     jd_id: "jd-demo-1",
     folder_id: "folder-pass",
     candidate_name: "Nguyễn Minh Tuấn",
@@ -127,12 +134,14 @@ export const SEED_CVS: CvEvaluation[] = [
     age: new Date().getFullYear() - 1996,
     candidate_phone: "0901 234 567",
     candidate_email: "tuan.nguyen@example.com",
+    social_link: "https://linkedin.com/in/tuan-dev",
     living_location: "Quận 7, TP. HCM",
     expected_salary: "38 triệu net",
     candidate_source: "LinkedIn",
     experience_summary: "4 năm — Senior Fullstack",
     cv_file_name: "NguyenMinhTuan_Fullstack_CV.pdf",
     verdict: "pass",
+    is_talent_pool: false,
     match_score: 88,
     matched_criteria: [
       "4 năm kinh nghiệm React/Next.js và Node.js",
@@ -154,6 +163,7 @@ export const SEED_CVS: CvEvaluation[] = [
   },
   {
     id: "cv-demo-2",
+    applicant_code: "UV-002",
     jd_id: "jd-demo-2",
     folder_id: "folder-fail",
     candidate_name: "Trần Thu Hà",
@@ -161,12 +171,14 @@ export const SEED_CVS: CvEvaluation[] = [
     age: null,
     candidate_phone: null,
     candidate_email: "thuha.sales@example.com",
+    social_link: null,
     living_location: null,
     expected_salary: null,
     candidate_source: "Threads",
     experience_summary: "1.5 năm — Sales Executive",
     cv_file_name: "TranThuHa_CV.docx",
     verdict: "fail",
+    is_talent_pool: true,
     match_score: 46,
     matched_criteria: ["Kỹ năng giao tiếp & chăm sóc khách hàng tốt"],
     missing_criteria: [
@@ -251,5 +263,56 @@ export const SEED_REPLIES: ReplyTemplate[] = [
     deleted_at: null,
     created_at: now,
     updated_at: now,
+  },
+];
+
+export const SEED_EVENTS: InterviewEvent[] = [
+  {
+    id: "evt-demo-1",
+    cv_id: "cv-demo-1",
+    jd_id: "jd-demo-1",
+    title: "Phỏng vấn kỹ thuật Vòng 1 — Fullstack",
+    candidate_name: "Nguyễn Minh Tuấn",
+    date: todayStr,
+    start_time: "09:30",
+    end_time: "10:30",
+    meeting_type: "google_meet",
+    meeting_link: "https://meet.google.com/abc-defg-hij",
+    color_tone: "lilac",
+    status: "scheduled",
+    notes: "Hỏi sâu về Next.js App Router và tối ưu PostgreSQL.",
+    created_at: now,
+  },
+  {
+    id: "evt-demo-2",
+    cv_id: null,
+    jd_id: "jd-demo-2",
+    title: "Trao đổi JD & Budget với Đối tác Fintech",
+    candidate_name: "Chị Lan (HRD Đối tác)",
+    date: todayStr,
+    start_time: "14:00",
+    end_time: "14:45",
+    meeting_type: "zoom",
+    meeting_link: null,
+    color_tone: "peach",
+    status: "scheduled",
+    notes: "Chốt lại yêu cầu kinh nghiệm Leader và mức hoa hồng.",
+    created_at: now,
+  },
+  {
+    id: "evt-demo-3",
+    cv_id: "cv-demo-2",
+    jd_id: "jd-demo-2",
+    title: "Gọi sơ vấn & Lưu Talent Pool",
+    candidate_name: "Trần Thu Hà",
+    date: todayStr,
+    start_time: "16:00",
+    end_time: "16:20",
+    meeting_type: "phone",
+    meeting_link: null,
+    color_tone: "mint",
+    status: "scheduled",
+    notes: "Hỏi thêm mức lương mong muốn và vị trí Sales Executive phù hợp hơn.",
+    created_at: now,
   },
 ];

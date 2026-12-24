@@ -440,6 +440,44 @@ export default function PostsPage() {
                 className="w-full p-3.5 text-sm leading-relaxed rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/70"
               />
 
+              {/* Post Publication Tracking (Lark ATS 4.4) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <select
+                  value={selectedPost.post_status ?? "draft"}
+                  onChange={(e) =>
+                    updatePost(selectedPost.id, {
+                      post_status: e.target.value as "draft" | "published" | "expired",
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                >
+                  <option value="draft">Tình trạng: Bản nháp</option>
+                  <option value="published">Tình trạng: Đã đăng</option>
+                  <option value="expired">Tình trạng: Hết hạn</option>
+                </select>
+                <input
+                  type="date"
+                  value={selectedPost.published_at ?? ""}
+                  onChange={(e) =>
+                    updatePost(selectedPost.id, {
+                      published_at: e.target.value || null,
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  title="Ngày đăng thực tế"
+                />
+                <input
+                  value={selectedPost.post_url ?? ""}
+                  onChange={(e) =>
+                    updatePost(selectedPost.id, {
+                      post_url: e.target.value || null,
+                    })
+                  }
+                  placeholder="Dán link bài đăng thực tế (FB/Threads/LinkedIn)..."
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+
               {/* Live SEO & Platform Algorithm Check */}
               {seoCheck && (
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-zinc-900 text-xs">

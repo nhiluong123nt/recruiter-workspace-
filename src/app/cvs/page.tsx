@@ -76,6 +76,8 @@ export default function CvsPage() {
 
   // Inside-node filters (Verdict quick tabs + "+ Thêm lọc")
   const [verdictFilter, setVerdictFilter] = useState<string>("all");
+  const [viewMode, setViewMode] = useState<"table" | "kanban">("table");
+  const [duplicateAlert, setDuplicateAlert] = useState<string | null>(null);
   const [minScore, setMinScore] = useState<number>(0);
   const [dateFrom, setDateFrom] = useState<string>("");
   const [stageFilter, setStageFilter] = useState<string>("all");
@@ -185,6 +187,23 @@ export default function CvsPage() {
       if (!res.ok) throw new Error(json.error || "Lỗi chấm CV");
 
       const d = json.data;
+      // Check trùng CV theo SĐT hoặc Email (Lark ATS 5.1)
+      const normPhone = (d.candidate_phone ?? "").replace(/\s+/g, "").toLowerCase();
+      const normEmail = (d.candidate_email ?? "").trim().toLowerCase();
+      const dup = activeCvs.find((existing) => {
+        const ep = (existing.candidate_phone ?? "").replace(/\s+/g, "").toLowerCase();
+        const ee = (existing.candidate_email ?? "").trim().toLowerCase();
+        return (normPhone && ep && normPhone === ep) || (normEmail && ee && normEmail === ee);
+      });
+      if (dup) {
+        const dupJd = jdMap.get(dup.jd_id)?.title || "JD khác";
+        setDuplicateAlert(
+          `⚠️ Cảnh báo trùng hồ sơ: Ứng viên "${dup.candidate_name || dup.cv_file_name}" (${dup.applicant_code || "UV"}) đã từng nộp cho "${dupJd}" ngày ${new Date(dup.created_at).toLocaleDateString("vi-VN")} (Kết quả: ${VERDICT_META[dup.verdict].label} — ${dup.match_score}%).`
+        );
+      } else {
+        setDuplicateAlert(null);
+      }
+
       const created = addCv({
         jd_id: targetJd.id,
         folder_id: uploadFolderId || null,
@@ -302,6 +321,11 @@ export default function CvsPage() {
         {uploadMsg && (
           <div className="text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 px-3 py-2 rounded-lg">
             {uploadMsg}
+          </div>
+        )}
+        {duplicateAlert && (
+          <div className="text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 px-3 py-2 rounded-lg">
+            {duplicateAlert}
           </div>
         )}
       </div>
@@ -496,6 +520,30 @@ export default function CvsPage() {
               </div>
 
               <div className="flex items-center gap-2">
+                <div className="flex rounded-full bg-slate-100 dark:bg-zinc-800 p-0.5 text-[11px] font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("table")}
+                    className={`px-2.5 py-1 rounded-full cursor-pointer ${
+                      viewMode === "table"
+                        ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
+                        : "text-slate-600 dark:text-zinc-300"
+                    }`}
+                  >
+                    Bảng
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("kanban")}
+                    className={`px-2.5 py-1 rounded-full cursor-pointer ${
+                      viewMode === "kanban"
+                        ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
+                        : "text-slate-600 dark:text-zinc-300"
+                    }`}
+                  >
+                    Kanban
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowExtraFilters((v) => !v)}
@@ -563,6 +611,62 @@ export default function CvsPage() {
             )}
           </div>
 
+          {viewMode === "kanban" ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-3">
+              {(Object.entries(STAGE_LABEL) as [CvStage, string][]).map(
+                ([stageKey, stageTitle]) => {
+                  const stageCvs = filteredCvs.filter((c) => c.stage === stageKey);
+                  return (
+                    <div
+                      key={stageKey}
+                      className="rounded-2xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 p-3 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between text-xs font-bold text-[#111111] dark:text-zinc-100">
+                        <span>{stageTitle}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#ECEBFF] text-[#5B5CE6] text-[10px]">
+                          {stageCvs.length}
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        {stageCvs.map((cv) => (
+                          <div
+                            key={cv.id}
+                            onClick={() => setEditingCv(cv)}
+                            className="p-2.5 rounded-xl bg-[#F7F8FA] dark:bg-zinc-900 border border-slate-100 dark:border-zinc-800 hover:border-[#6C63FF] cursor-pointer space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-mono text-slate-400">
+                                {cv.applicant_code || "UV"}
+                              </span>
+                              <span className="text-[11px] font-bold text-[#5B5CE6]">
+                                {cv.match_score}%
+                              </span>
+                            </div>
+                            <div className="font-semibold text-xs text-[#111111] dark:text-zinc-100 truncate">
+                              {cv.candidate_name || "(Trống)"}
+                            </div>
+                            <div className="text-[10px] text-slate-500 truncate">
+                              {jdMap.get(cv.jd_id)?.title || "JD"}
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${VERDICT_META[cv.verdict].cls}`}>
+                                {VERDICT_META[cv.verdict].label}
+                              </span>
+                              {cv.is_talent_pool && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#EEDDFB] text-[#3B1D5E]">
+                                  Talent Pool
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          ) : (
           <div className="rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -677,6 +781,7 @@ export default function CvsPage() {
               </tbody>
             </table>
           </div>
+          )}
         </div>
       </div>
 
@@ -912,24 +1017,36 @@ export default function CvsPage() {
               />
             </div>
 
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingCv(null)}
-                className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-zinc-700 cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  updateCv(editingCv.id, editingCv);
-                  setEditingCv(null);
-                }}
-                className="px-4 py-2 text-xs font-medium rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white cursor-pointer"
-              >
-                Lưu thay đổi
-              </button>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#5B5CE6] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(editingCv.is_talent_pool)}
+                  onChange={(e) =>
+                    setEditingCv({ ...editingCv, is_talent_pool: e.target.checked })
+                  }
+                />
+                Lưu vào Talent Pool (Hồ sơ tiềm năng cho đợt tuyển sau)
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingCv(null)}
+                  className="px-4 py-2 text-xs font-medium rounded-full border border-slate-200 dark:border-zinc-700 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateCv(editingCv.id, editingCv);
+                    setEditingCv(null);
+                  }}
+                  className="px-4 py-2 text-xs font-medium rounded-full bg-[#111111] dark:bg-[#6C63FF] hover:opacity-90 text-white cursor-pointer"
+                >
+                  Lưu thay đổi
+                </button>
+              </div>
             </div>
           </div>
         </div>
