@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Archive,
   BarChart3,
   Bell,
   Briefcase,
@@ -26,7 +27,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     useWorkspace();
 
   const activeJds = jds.filter((x) => !x.deleted_at).length;
-  const activeCvs = cvs.filter((x) => !x.deleted_at).length;
+  const activeCvs = cvs.filter((x) => !x.deleted_at && !x.archived_at).length;
+  const archivedCvs = cvs.filter((x) => !x.deleted_at && Boolean(x.archived_at)).length;
   const activePosts = posts.filter((x) => !x.deleted_at).length;
   const activeReplies = replies.filter((x) => !x.deleted_at).length;
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -48,6 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/reports", label: "Báo cáo & Thống kê", icon: BarChart3, count: null },
     { href: "/posts", label: "Kho Bài đăng MXH", icon: Share2, count: activePosts },
     { href: "/replies", label: "Kho Trả lời", icon: MessageSquareText, count: activeReplies },
+    { href: "/archive", label: "Kho Lưu trữ CV", icon: Archive, count: archivedCvs },
     { href: "/trash", label: "Thùng rác", icon: Trash2, count: trashCount },
   ];
 

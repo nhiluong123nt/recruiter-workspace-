@@ -129,6 +129,8 @@ export interface CvEvaluation {
   probation_days?: number | null;
   probation_status?: ProbationStatus;
   recruiter_notes: string | null;
+  archived_at?: string | null;
+  archive_reason?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;

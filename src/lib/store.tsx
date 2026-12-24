@@ -60,6 +60,9 @@ interface WorkspaceContextValue extends WorkspaceState {
   // CV CRUD
   addCv: (cv: Omit<CvEvaluation, "id" | "deleted_at" | "created_at" | "updated_at">) => CvEvaluation;
   updateCv: (id: string, patch: Partial<CvEvaluation>) => void;
+  archiveCv: (id: string, reason?: string) => void;
+  unarchiveCv: (id: string) => void;
+  archiveAllFailedCvs: (jdId?: string) => number;
   softDeleteCv: (id: string) => void;
   restoreCv: (id: string) => void;
   purgeCv: (id: string) => void;
@@ -282,6 +285,34 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         return next;
       }),
     }));
+  const archiveCv = (id: string, reason?: string) =>
+    updateCv(id, {
+      archived_at: nowIso(),
+      archive_reason: reason ?? "Lưu trữ lâu dài",
+    });
+  const unarchiveCv = (id: string) =>
+    updateCv(id, { archived_at: null, archive_reason: null });
+  const archiveAllFailedCvs = (jdId?: string) => {
+    let count = 0;
+    const ts = nowIso();
+    setState((s) => ({
+      ...s,
+      cvs: s.cvs.map((c) => {
+        const matchJd = !jdId || c.jd_id === jdId;
+        if (!c.deleted_at && !c.archived_at && c.verdict === "fail" && matchJd) {
+          count += 1;
+          return {
+            ...c,
+            archived_at: ts,
+            archive_reason: "CV Không đạt — Lưu trữ định kỳ",
+            updated_at: ts,
+          };
+        }
+        return c;
+      }),
+    }));
+    return count;
+  };
   const softDeleteCv = (id: string) => updateCv(id, { deleted_at: nowIso() });
   const restoreCv = (id: string) => updateCv(id, { deleted_at: null });
   const purgeCv = (id: string) =>
@@ -362,6 +393,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         purgeFolder,
         addCv,
         updateCv,
+        archiveCv,
+        unarchiveCv,
+        archiveAllFailedCvs,
         softDeleteCv,
         restoreCv,
         purgeCv,

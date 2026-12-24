@@ -69,6 +69,8 @@ CREATE TABLE IF NOT EXISTS public.cv_evaluations (
   suggested_questions JSONB NOT NULL DEFAULT '[]'::jsonb,
   stage TEXT NOT NULL DEFAULT 'new' CHECK (stage IN ('new', 'contacted', 'interview', 'offer', 'hired', 'rejected')),
   recruiter_notes TEXT,
+  archived_at TIMESTAMPTZ,
+  archive_reason TEXT,
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

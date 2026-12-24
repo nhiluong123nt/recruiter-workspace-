@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  Archive,
   Briefcase,
   Building2,
   CheckCircle2,
@@ -64,6 +65,8 @@ export default function CvsPage() {
     softDeleteFolder,
     addCv,
     updateCv,
+    archiveCv,
+    archiveAllFailedCvs,
     softDeleteCv,
   } = useWorkspace();
 
@@ -72,7 +75,10 @@ export default function CvsPage() {
     () => folders.filter((f) => !f.deleted_at),
     [folders]
   );
-  const activeCvs = useMemo(() => cvs.filter((c) => !c.deleted_at), [cvs]);
+  const activeCvs = useMemo(
+    () => cvs.filter((c) => !c.deleted_at && !c.archived_at),
+    [cvs]
+  );
 
   // Tree navigation (Industry -> Position/JD + Custom Folders)
   const [selection, setSelection] = useState<TreeSelection>({ kind: "all" });
@@ -277,14 +283,33 @@ export default function CvsPage() {
             Xếp cây thư mục theo Ngành → Vị trí tuyển dụng, lọc nhanh Đạt / Không đạt / % / Thời gian & xuất Excel.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-sm font-medium cursor-pointer"
-        >
-          <Download className="w-4 h-4 text-[#2563EB]" />
-          Xuất Excel / CSV ({filteredCvs.length})
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const moved = archiveAllFailedCvs(
+                selection.kind === "jd" ? selection.jdId : undefined
+              );
+              setUploadMsg(
+                moved > 0
+                  ? `Đã chuyển ${moved} CV Không đạt sang Kho Lưu trữ (có thể lục lại bất cứ lúc nào).`
+                  : "Không có CV Không đạt nào cần lưu trữ trong mục hiện tại."
+              );
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-xs font-medium cursor-pointer"
+          >
+            <Archive className="w-3.5 h-3.5 text-[#5B5CE6]" />
+            Cất nhanh CV Không đạt
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-xs font-medium cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#5B5CE6]" />
+            Xuất Excel / CSV ({filteredCvs.length})
+          </button>
+        </div>
       </div>
 
       {/* Upload & AI Screening bar */}
@@ -781,9 +806,24 @@ export default function CvsPage() {
                           <button
                             type="button"
                             onClick={() => setEditingCv(cv)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded hover:bg-blue-50 text-[#2563EB] cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded hover:bg-blue-50 text-[#5B5CE6] cursor-pointer"
                           >
                             <Pencil className="w-3.5 h-3.5" /> Chi tiết
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              archiveCv(
+                                cv.id,
+                                cv.verdict === "fail"
+                                  ? "CV Không đạt — Lưu trữ lâu dài"
+                                  : "Lưu trữ tạm để gọn danh sách"
+                              )
+                            }
+                            className="inline-flex items-center p-1 rounded hover:bg-purple-50 text-[#5B5CE6] ml-1 cursor-pointer"
+                            title="Cất vào Kho Lưu trữ dài hạn (lục lại sau)"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
