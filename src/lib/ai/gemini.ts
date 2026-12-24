@@ -1,0 +1,307 @@
+import { GoogleGenAI } from "@google/genai";
+import { sanitizeJdForPublic } from "@/lib/ai/blind-jd";
+import type {
+  CvVerdict,
+  JobDescription,
+  PostAngle,
+  SocialPlatform,
+} from "@/lib/types";
+
+const MODEL_NAME = "gemini-2.5-flash";
+
+function getClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({ apiKey });
+}
+
+function safeJsonParse<T>(raw: string): T {
+  const cleaned = raw
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+  return JSON.parse(cleaned) as T;
+}
+
+export interface ParsedJdResult {
+  title: string;
+  domain: string;
+  industry: string;
+  location: string;
+  experience_level: string;
+  salary_range: string | null;
+  content_markdown: string;
+  demo_mode?: boolean;
+}
+
+export async function parseRawJd(rawText: string): Promise<ParsedJdResult> {
+  const ai = getClient();
+  if (!ai) {
+    const firstLine = rawText.split("\n").find((l) => l.trim())?.trim() || "Vị trí tuyển dụng mới";
+    return {
+      title: firstLine.slice(0, 80),
+      domain: "Công nghệ thông tin",
+      industry: "Phần mềm / SaaS",
+      location: "TP. Hồ Chí Minh",
+      experience_level: "2+ năm",
+      salary_range: null,
+      content_markdown: rawText.trim(),
+      demo_mode: true,
+    };
+  }
+
+  const prompt = `Bạn là trợ lý IT-BA tuyển dụng. Hãy bóc tách văn bản JD thô sau thành JSON chuẩn.
+Nếu trường nào không có trong văn bản, trả về chuỗi rỗng "" (hoặc null cho salary_range), tuyệt đối không bịa.
+Trả về ĐÚNG JSON với các key:
+{
+  "title": "Tên vị trí",
+  "domain": "Lĩnh vực (VD: Công nghệ, Kinh doanh, Marketing, Nhân sự...)",
+  "industry": "Ngành (VD: Fintech, E-commerce, Bất động sản, Sản xuất...)",
+  "location": "Địa điểm làm việc",
+  "experience_level": "Yêu cầu kinh nghiệm (VD: 1-2 năm, 3+ năm, Senior...)",
+  "salary_range": "Mức lương hoặc null nếu không ghi",
+  "content_markdown": "Nội dung JD đã chuẩn hóa sạch đẹp bằng Markdown (Mô tả công việc, Yêu cầu, Quyền lợi)"
+}
+
+VĂN BẢN JD THÔ:
+${rawText}`;
+
+  const response = await ai.models.generateContent({
+    model: MODEL_NAME,
+    contents: prompt,
+    config: { responseMimeType: "application/json" },
+  });
+
+  return safeJsonParse<ParsedJdResult>(response.text ?? "{}");
+}
+
+const PLATFORM_RULES: Record<SocialPlatform, string> = {
+  threads:
+    "Threads: Ngắn gọn (120-220 từ), giọng văn tự nhiên như người thật chia sẻ (storytelling), chia đoạn ngắn 1-2 câu, cuối bài có câu hỏi mở hoặc CTA nhẹ kéo comment/reply để tối ưu thuật toán Threads. Tối đa 2-3 hashtag.",
+  facebook_wall:
+    "Facebook Cá nhân: Mở đầu bằng 1 hook mạnh gây chú ý trong 2 dòng đầu, dùng bullet ngắn dễ đọc lướt, icon vừa phải tinh tế, KHÔNG chèn link trong bài (ghi chú để link ở comment đầu tránh bóp tương tác).",
+  facebook_group:
+    "Facebook Group chuyên ngành: Tiêu đề rõ ràng dạng [TUYỂN DỤNG | ĐỊA ĐIỂM | VỊ TRÍ | LƯƠNG], đi thẳng vào yêu cầu kỹ thuật/quyền lợi rõ ràng, cách ứng tuyển ngắn gọn trực tiếp.",
+  linkedin:
+    "LinkedIn: Chuyên nghiệp, tập trung vào giá trị công việc (EVP), tác động thực tế và lộ trình phát triển, khoảng trắng thoáng để tăng dwell time, kèm 5-7 hashtag chuẩn SEO ngành tiếng Anh/Việt.",
+};
+
+const ANGLE_RULES: Record<PostAngle, string> = {
+  balanced: "Cân bằng giữa mô tả công việc, yêu cầu cốt lõi và quyền lợi.",
+  salary: "Nhấn mạnh thu nhập hấp dẫn, thưởng, đãi ngộ và minh bạch quyền lợi.",
+  growth: "Nhấn mạnh cơ hội học hỏi, bài toán lớn, mentor giỏi và lộ trình thăng tiến.",
+  storytelling: "Kể câu chuyện thực tế về đội ngũ, văn hóa làm việc và lý do vị trí này ra đời.",
+};
+
+export interface GeneratedPostResult {
+  title: string;
+  content: string;
+  hashtags: string[];
+  demo_mode?: boolean;
+}
+
+export async function generateSocialPost(
+  jd: JobDescription,
+  platform: SocialPlatform,
+  angle: PostAngle
+): Promise<GeneratedPostResult> {
+  const safeJd = sanitizeJdForPublic(jd);
+  const ai = getClient();
+
+  if (!ai) {
+    return {
+      title: `[${platform.toUpperCase()}] ${safeJd.title}`,
+      content: `🚀 Đang tìm đồng đội cho vị trí ${safeJd.title} (${safeJd.location})\n\n• Đơn vị: ${safeJd.company_display}\n• Kinh nghiệm: ${safeJd.experience_level || "Linh hoạt"}\n• Thu nhập: ${safeJd.salary_range}\n\n${safeJd.content_markdown.slice(0, 320)}...\n\n📩 Nhắn tin trực tiếp hoặc bình luận bên dưới để nhận JD chi tiết nhé!`,
+      hashtags: ["#tuyendung", "#vieclam", "#hiring"],
+      demo_mode: true,
+    };
+  }
+
+  const prompt = `Bạn là chuyên gia Recruitment Marketing tại Việt Nam.
+Hãy viết 1 bài đăng tuyển dụng tiếng Việt chuẩn SEO và tối ưu thuật toán nền tảng.
+- Nền tảng: ${PLATFORM_RULES[platform]}
+- Góc tiếp cận: ${ANGLE_RULES[angle]}
+- TUYỆT ĐỐI chỉ dùng thông tin công khai dưới đây, không bịa thêm quyền lợi không có.
+
+DỮ LIỆU JD CÔNG KHAI:
+- Vị trí: ${safeJd.title}
+- Đơn vị hiển thị: ${safeJd.company_display}
+- Lĩnh vực / Ngành: ${safeJd.domain} / ${safeJd.industry}
+- Địa điểm: ${safeJd.location}
+- Kinh nghiệm: ${safeJd.experience_level}
+- Mức lương: ${safeJd.salary_range}
+- Nội dung chi tiết:
+${safeJd.content_markdown}
+
+Trả về ĐÚNG JSON:
+{
+  "title": "Tiêu đề ngắn để lưu vào Kho bài đăng",
+  "content": "Toàn bộ nội dung bài đăng đã format đẹp, sẵn sàng copy",
+  "hashtags": ["#tag1", "#tag2"]
+}`;
+
+  const response = await ai.models.generateContent({
+    model: MODEL_NAME,
+    contents: prompt,
+    config: { responseMimeType: "application/json" },
+  });
+
+  return safeJsonParse<GeneratedPostResult>(response.text ?? "{}");
+}
+
+export interface EvaluatedCvResult {
+  candidate_name: string | null;
+  birth_year: number | null;
+  age: number | null;
+  candidate_phone: string | null;
+  candidate_email: string | null;
+  living_location: string | null;
+  expected_salary: string | null;
+  experience_summary: string | null;
+  match_score: number;
+  verdict: CvVerdict;
+  matched_criteria: string[];
+  missing_criteria: string[];
+  red_flags: string[];
+  summary: string;
+  suggested_questions: string[];
+  demo_mode?: boolean;
+}
+
+export async function evaluateCvAgainstJd(
+  jd: JobDescription,
+  fileBuffer: Buffer,
+  mimeType: string,
+  fileName: string,
+  extractedText?: string
+): Promise<EvaluatedCvResult> {
+  const ai = getClient();
+  const currentYear = new Date().getFullYear();
+
+  if (!ai) {
+    return {
+      candidate_name: fileName.replace(/\.(pdf|docx)$/i, "").replace(/[_-]+/g, " "),
+      birth_year: null,
+      age: null,
+      candidate_phone: null,
+      candidate_email: null,
+      living_location: null,
+      expected_salary: null,
+      experience_summary: null,
+      match_score: 78,
+      verdict: "pass",
+      matched_criteria: [
+        "Hồ sơ có cấu trúc rõ ràng (Chế độ Demo — thêm GEMINI_API_KEY để chấm thật)",
+        `Phù hợp định hướng vị trí ${jd.title}`,
+      ],
+      missing_criteria: ["Cần cấu hình GEMINI_API_KEY trong .env.local để AI phân tích sâu từng kỹ năng"],
+      red_flags: [],
+      summary:
+        "Đang chạy ở chế độ Demo cục bộ (chưa cấu hình GEMINI_API_KEY). Các trường không có trong CV được giữ trống đúng quy tắc để bạn nhập tay.",
+      suggested_questions: [
+        "Bạn có thể chia sẻ dự án gần nhất liên quan trực tiếp đến vị trí này không?",
+        "Mức lương mong muốn và thời gian có thể nhận việc của bạn là bao nhiêu?",
+      ],
+      demo_mode: true,
+    };
+  }
+
+  const rubricPrompt = `Bạn là Chuyên gia Tuyển dụng cao cấp (Senior Recruiter).
+Hãy đọc kỹ CV ứng viên và đối chiếu với JD dưới đây.
+
+QUY TẮC BẮT BUỘC (NO-HALLUCINATION NULL INVARIANT):
+- Với các trường thông tin cá nhân (candidate_name, birth_year, age, candidate_phone, candidate_email, living_location, expected_salary, experience_summary):
+  NẾU TRONG CV KHÔNG GHI RÕ, BẮT BUỘC TRẢ VỀ null. TUYỆT ĐỐI KHÔNG TỰ ĐOÁN HAY BỊA.
+- Năm hiện tại là ${currentYear}. Nếu có birth_year mà CV không ghi tuổi, tính age = ${currentYear} - birth_year.
+- verdict: "pass" nếu match_score >= 75, "review" nếu 50..74, "fail" nếu < 50.
+
+THÔNG TIN JD:
+- Vị trí: ${jd.title}
+- Lĩnh vực / Ngành: ${jd.domain} / ${jd.industry}
+- Địa điểm: ${jd.location}
+- Kinh nghiệm yêu cầu: ${jd.experience_level}
+- Nội dung JD:
+${jd.content_markdown}
+
+Trả về ĐÚNG JSON:
+{
+  "candidate_name": string | null,
+  "birth_year": number | null,
+  "age": number | null,
+  "candidate_phone": string | null,
+  "candidate_email": string | null,
+  "living_location": string | null,
+  "expected_salary": string | null,
+  "experience_summary": string | null,
+  "match_score": number (0-100),
+  "verdict": "pass" | "fail" | "review",
+  "matched_criteria": string[],
+  "missing_criteria": string[],
+  "red_flags": string[],
+  "summary": "Tóm tắt hồ sơ ngắn gọn 3-4 câu tiếng Việt",
+  "suggested_questions": string[] (3-5 câu hỏi phỏng vấn xoáy đúng CV này)
+}`;
+
+  const contents =
+    mimeType === "application/pdf"
+      ? [
+          {
+            inlineData: {
+              mimeType: "application/pdf",
+              data: fileBuffer.toString("base64"),
+            },
+          },
+          rubricPrompt,
+        ]
+      : `${rubricPrompt}\n\nNỘI DUNG CV (${fileName}):\n${extractedText ?? ""}`;
+
+  const response = await ai.models.generateContent({
+    model: MODEL_NAME,
+    contents,
+    config: { responseMimeType: "application/json" },
+  });
+
+  const parsed = safeJsonParse<EvaluatedCvResult>(response.text ?? "{}");
+  if (parsed.birth_year && !parsed.age) {
+    parsed.age = currentYear - parsed.birth_year;
+  }
+  return parsed;
+}
+
+export async function optimizeText(
+  type: "post" | "reply",
+  originalText: string,
+  instruction: string,
+  platform?: SocialPlatform
+): Promise<{ optimized_text: string; demo_mode?: boolean }> {
+  const ai = getClient();
+  if (!ai) {
+    return {
+      optimized_text: `${originalText.trim()}\n\n✨ [Đã tối ưu theo yêu cầu: "${instruction}" — thêm GEMINI_API_KEY vào .env.local để AI viết lại hoàn chỉnh bằng Gemini 2.5 Flash]`,
+      demo_mode: true,
+    };
+  }
+
+  const context =
+    type === "post"
+      ? `bài đăng tuyển dụng${platform ? ` trên nền tảng ${platform}` : ""}`
+      : "tin nhắn phản hồi ứng viên (giữ nguyên các biến dạng {{ten_ung_vien}}, {{vi_tri}} nếu có)";
+
+  const prompt = `Bạn là biên tập viên chuyên nghiệp cho ngành tuyển dụng tại Việt Nam.
+Hãy tối ưu hóa ${context} dưới đây theo đúng yêu cầu của người dùng.
+Giữ nguyên sự trung thực, không tự bịa thông tin lương thưởng hay tên công ty mới.
+Chỉ trả về nội dung đã tối ưu (không thêm lời giải thích thừa).
+
+YÊU CẦU TỐI ƯU: ${instruction}
+
+NỘI DUNG GỐC:
+${originalText}`;
+
+  const response = await ai.models.generateContent({
+    model: MODEL_NAME,
+    contents: prompt,
+  });
+
+  return { optimized_text: (response.text ?? originalText).trim() };
+}

@@ -1,0 +1,409 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  Check,
+  Copy,
+  Plus,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Trash2,
+  Wand2,
+} from "lucide-react";
+import { useWorkspace } from "@/lib/store";
+import type { PostAngle, SocialPlatform, SocialPost } from "@/lib/types";
+
+const PLATFORM_LABEL: Record<SocialPlatform, string> = {
+  threads: "Threads",
+  facebook_wall: "Facebook Cá nhân",
+  facebook_group: "Facebook Group",
+  linkedin: "LinkedIn",
+};
+
+const ANGLE_LABEL: Record<PostAngle, string> = {
+  balanced: "Cân bằng chuẩn SEO",
+  salary: "Nhấn mạnh Lương & Phúc lợi",
+  growth: "Nhấn mạnh Cơ hội phát triển",
+  storytelling: "Kể chuyện (Storytelling)",
+};
+
+export default function PostsPage() {
+  const { jds, posts, addPost, updatePost, softDeletePost } = useWorkspace();
+  const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
+  const activePosts = useMemo(() => posts.filter((p) => !p.deleted_at), [posts]);
+
+  // Generator state
+  const [genJdId, setGenJdId] = useState(activeJds[0]?.id ?? "");
+  const [genPlatform, setGenPlatform] = useState<SocialPlatform>("threads");
+  const [genAngle, setGenAngle] = useState<PostAngle>("storytelling");
+  const [generating, setGenerating] = useState(false);
+
+  // Selected post for edit & AI optimize
+  const [selectedId, setSelectedId] = useState<string | null>(
+    activePosts[0]?.id ?? null
+  );
+  const selectedPost: SocialPost | null = useMemo(
+    () => activePosts.find((p) => p.id === selectedId) ?? activePosts[0] ?? null,
+    [activePosts, selectedId]
+  );
+
+  const [editTitle, setEditTitle] = useState("");
+  const [editContent, setEditContent] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  // AI Optimize Before/After state
+  const [optInstruction, setOptInstruction] = useState(
+    "Viết cuốn hơn, câu mở đầu ấn tượng hơn và tối ưu tương tác"
+  );
+  const [optimizing, setOptimizing] = useState(false);
+  const [optimizedPreview, setOptimizedPreview] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (selectedPost) {
+      setEditTitle(selectedPost.title);
+      setEditContent(selectedPost.content);
+      setOptimizedPreview(null);
+    }
+  }, [selectedPost?.id]);
+
+  const handleGenerate = async () => {
+    const jd = activeJds.find((j) => j.id === genJdId) ?? activeJds[0];
+    if (!jd) {
+      setStatusMsg("Bạn cần có ít nhất 1 JD trong Kho JD để AI viết bài.");
+      return;
+    }
+    setGenerating(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/ai/social-post", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jd, platform: genPlatform, angle: genAngle }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Lỗi sinh bài đăng");
+
+      const created = addPost({
+        jd_id: jd.id,
+        title: json.data.title || `[${PLATFORM_LABEL[genPlatform]}] ${jd.title}`,
+        platform: genPlatform,
+        angle: genAngle,
+        content: json.data.content,
+        previous_content: null,
+        hashtags: json.data.hashtags ?? [],
+      });
+      setSelectedId(created.id);
+      setStatusMsg(
+        jd.source_type === "external" && jd.is_blind
+          ? "Đã tạo bài đăng & tự động ẩn tên công ty đối tác (Blind JD)!"
+          : "Đã tạo và lưu bài đăng mới vào Kho!"
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Lỗi AI");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleCopy = async (id: string, text: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const handleOptimize = async () => {
+    if (!selectedPost || !editContent.trim()) return;
+    setOptimizing(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/ai/optimize-text", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "post",
+          originalText: editContent,
+          instruction: optInstruction,
+          platform: selectedPost.platform,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Lỗi AI tối ưu");
+      setOptimizedPreview(json.data.optimized_text);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Lỗi AI tối ưu");
+    } finally {
+      setOptimizing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
+            Kho Bài đăng MXH & AI Tối ưu
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-zinc-400">
+            Lưu trữ bài đăng Threads, Facebook, LinkedIn để mở copy bất cứ lúc nào. Hỗ trợ Sửa, Xóa & AI Tối ưu hóa (So sánh Trước/Sau).
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            const created = addPost({
+              jd_id: activeJds[0]?.id ?? null,
+              title: "Bài đăng mới (tự soạn)",
+              platform: "facebook_wall",
+              angle: "balanced",
+              content: "",
+              previous_content: null,
+              hashtags: [],
+            });
+            setSelectedId(created.id);
+          }}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-medium cursor-pointer"
+        >
+          <Plus className="w-4 h-4" /> Tạo bài thủ công
+        </button>
+      </div>
+
+      {/* AI Generator Bar */}
+      <div className="p-4 rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 space-y-3">
+        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          AI Viết bài từ Kho JD (Tự bảo vệ Blind JD nguồn ngoài)
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+          <select
+            value={genJdId}
+            onChange={(e) => setGenJdId(e.target.value)}
+            className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+          >
+            {activeJds.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.title}
+              </option>
+            ))}
+          </select>
+          <select
+            value={genPlatform}
+            onChange={(e) => setGenPlatform(e.target.value as SocialPlatform)}
+            className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+          >
+            {Object.entries(PLATFORM_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+          <select
+            value={genAngle}
+            onChange={(e) => setGenAngle(e.target.value as PostAngle)}
+            className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+          >
+            {Object.entries(ANGLE_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={generating}
+            onClick={handleGenerate}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium disabled:opacity-50 cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4" />
+            {generating ? "AI đang viết..." : "Sinh bài & Lưu Kho"}
+          </button>
+        </div>
+        {statusMsg && (
+          <div className="text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 px-3 py-2 rounded-lg">
+            {statusMsg}
+          </div>
+        )}
+      </div>
+
+      {/* Saved Posts Split View */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-4 space-y-2.5 max-h-[70vh] overflow-y-auto pr-1">
+          {activePosts.map((p) => {
+            const active = selectedPost?.id === p.id;
+            return (
+              <div
+                key={p.id}
+                onClick={() => setSelectedId(p.id)}
+                className={`p-3.5 rounded-xl border cursor-pointer transition-colors ${
+                  active
+                    ? "bg-blue-50/70 border-blue-400 dark:bg-blue-950/30 dark:border-blue-700"
+                    : "bg-white dark:bg-[#111113] border-slate-200 dark:border-zinc-800 hover:border-slate-300"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-semibold text-sm text-slate-900 dark:text-zinc-100 line-clamp-1">
+                    {p.title}
+                  </div>
+                  <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300">
+                    {PLATFORM_LABEL[p.platform]}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-slate-500 dark:text-zinc-400 line-clamp-2">
+                  {p.content || "(Trống)"}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="lg:col-span-8 rounded-xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 p-5 space-y-4">
+          {!selectedPost ? (
+            <div className="py-12 text-center text-sm text-slate-500">
+              Chọn hoặc tạo một bài đăng để xem, chỉnh sửa và tối ưu bằng AI.
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-zinc-800 pb-3">
+                <input
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="flex-1 min-w-[200px] font-semibold text-sm bg-transparent focus:outline-none text-slate-900 dark:text-zinc-100"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(selectedPost.id, editContent)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 cursor-pointer"
+                  >
+                    {copiedId === selectedPost.id ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" /> Đã Copy
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" /> Copy đăng ngay
+                      </>
+                    )}
+                  </button>
+                  {selectedPost.previous_content && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prev = selectedPost.previous_content!;
+                        setEditContent(prev);
+                        updatePost(selectedPost.id, {
+                          content: prev,
+                          previous_content: null,
+                        });
+                        setStatusMsg("Đã hoàn tác về bản trước khi AI tối ưu.");
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border border-slate-200 dark:border-zinc-700 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Hoàn tác
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updatePost(selectedPost.id, {
+                        title: editTitle,
+                        content: editContent,
+                      });
+                      setStatusMsg("Đã lưu chỉnh sửa bài đăng!");
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#2563EB] text-white cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" /> Lưu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      softDeletePost(selectedPost.id);
+                      setSelectedId(null);
+                      setStatusMsg("Đã chuyển bài đăng vào Thùng rác.");
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Xóa
+                  </button>
+                </div>
+              </div>
+
+              <textarea
+                rows={10}
+                value={editContent}
+                onChange={(e) => setEditContent(e.target.value)}
+                className="w-full p-3.5 text-sm leading-relaxed rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/70"
+              />
+
+              {/* AI Optimize Box */}
+              <div className="p-3.5 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200 dark:border-indigo-900 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-900 dark:text-indigo-200">
+                  <Wand2 className="w-3.5 h-3.5" /> AI Tối ưu hóa bài đăng
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    value={optInstruction}
+                    onChange={(e) => setOptInstruction(e.target.value)}
+                    placeholder="VD: Làm ngắn gọn hơn cho Threads, tăng hook mở đầu, thêm CTA..."
+                    className="flex-1 min-w-[220px] px-3 py-1.5 text-xs rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-zinc-900"
+                  />
+                  <button
+                    type="button"
+                    disabled={optimizing}
+                    onClick={handleOptimize}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 cursor-pointer"
+                  >
+                    {optimizing ? "Đang tối ưu..." : "Tối ưu ngay"}
+                  </button>
+                </div>
+
+                {/* Before / After Comparison */}
+                {optimizedPreview && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-indigo-200 dark:border-indigo-800">
+                    <div className="p-3 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
+                      <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
+                        Bản hiện tại (Trước)
+                      </div>
+                      <pre className="text-xs whitespace-pre-wrap font-sans text-slate-600 dark:text-zinc-400">
+                        {editContent}
+                      </pre>
+                    </div>
+                    <div className="p-3 rounded-lg bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-300 dark:border-emerald-800 space-y-2">
+                      <div className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                        Bản AI Tối ưu (Sau)
+                      </div>
+                      <pre className="text-xs whitespace-pre-wrap font-sans text-slate-800 dark:text-zinc-100">
+                        {optimizedPreview}
+                      </pre>
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updatePost(selectedPost.id, {
+                              previous_content: editContent,
+                              content: optimizedPreview,
+                            });
+                            setEditContent(optimizedPreview);
+                            setOptimizedPreview(null);
+                            setStatusMsg("Đã áp dụng bản tối ưu (có thể bấm Hoàn tác).");
+                          }}
+                          className="px-3 py-1 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                        >
+                          Áp dụng bản này
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOptimizedPreview(null)}
+                          className="px-3 py-1 rounded-lg text-xs border border-slate-200 dark:border-zinc-700 cursor-pointer"
+                        >
+                          Giữ bản cũ
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,309 @@
+"use client";
+
+import React, { createContext, useContext, useEffect, useState } from "react";
+import {
+  SEED_CVS,
+  SEED_FOLDERS,
+  SEED_JDS,
+  SEED_POSTS,
+  SEED_REPLIES,
+} from "@/lib/seed";
+import type {
+  CvEvaluation,
+  CvFolder,
+  JobDescription,
+  ReplyTemplate,
+  SocialPost,
+} from "@/lib/types";
+
+const STORAGE_KEY = "ai_recruiter_workspace_v1";
+
+interface WorkspaceState {
+  jds: JobDescription[];
+  folders: CvFolder[];
+  cvs: CvEvaluation[];
+  posts: SocialPost[];
+  replies: ReplyTemplate[];
+}
+
+interface WorkspaceContextValue extends WorkspaceState {
+  hydrated: boolean;
+  darkMode: boolean;
+  toggleDarkMode: () => void;
+  // JD CRUD
+  addJd: (jd: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updated_at">) => JobDescription;
+  updateJd: (id: string, patch: Partial<JobDescription>) => void;
+  softDeleteJd: (id: string) => void;
+  restoreJd: (id: string) => void;
+  purgeJd: (id: string) => void;
+  // Folder CRUD
+  addFolder: (name: string, jd_id: string | null, color?: string) => CvFolder;
+  updateFolder: (id: string, patch: Partial<CvFolder>) => void;
+  softDeleteFolder: (id: string) => void;
+  restoreFolder: (id: string) => void;
+  purgeFolder: (id: string) => void;
+  // CV CRUD
+  addCv: (cv: Omit<CvEvaluation, "id" | "deleted_at" | "created_at" | "updated_at">) => CvEvaluation;
+  updateCv: (id: string, patch: Partial<CvEvaluation>) => void;
+  softDeleteCv: (id: string) => void;
+  restoreCv: (id: string) => void;
+  purgeCv: (id: string) => void;
+  // Post CRUD
+  addPost: (post: Omit<SocialPost, "id" | "deleted_at" | "created_at" | "updated_at">) => SocialPost;
+  updatePost: (id: string, patch: Partial<SocialPost>) => void;
+  softDeletePost: (id: string) => void;
+  restorePost: (id: string) => void;
+  purgePost: (id: string) => void;
+  // Reply CRUD
+  addReply: (reply: Omit<ReplyTemplate, "id" | "deleted_at" | "created_at" | "updated_at">) => ReplyTemplate;
+  updateReply: (id: string, patch: Partial<ReplyTemplate>) => void;
+  softDeleteReply: (id: string) => void;
+  restoreReply: (id: string) => void;
+  purgeReply: (id: string) => void;
+}
+
+const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+
+function makeId(prefix: string): string {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const [hydrated, setHydrated] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
+  const [state, setState] = useState<WorkspaceState>({
+    jds: SEED_JDS,
+    folders: SEED_FOLDERS,
+    cvs: SEED_CVS,
+    posts: SEED_POSTS,
+    replies: SEED_REPLIES,
+  });
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<WorkspaceState>;
+        setState({
+          jds: parsed.jds ?? SEED_JDS,
+          folders: parsed.folders ?? SEED_FOLDERS,
+          cvs: parsed.cvs ?? SEED_CVS,
+          posts: parsed.posts ?? SEED_POSTS,
+          replies: parsed.replies ?? SEED_REPLIES,
+        });
+      }
+      const savedTheme = localStorage.getItem("ai_recruiter_theme");
+      if (savedTheme === "dark") {
+        setDarkMode(true);
+        document.documentElement.classList.add("dark");
+      }
+    } catch {
+      // Fallback safely to seed state
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [state, hydrated]);
+
+  const toggleDarkMode = () => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      document.documentElement.classList.toggle("dark", next);
+      localStorage.setItem("ai_recruiter_theme", next ? "dark" : "light");
+      return next;
+    });
+  };
+
+  const nowIso = () => new Date().toISOString();
+
+  // JD actions
+  const addJd: WorkspaceContextValue["addJd"] = (input) => {
+    const item: JobDescription = {
+      ...input,
+      id: makeId("jd"),
+      deleted_at: null,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    setState((s) => ({ ...s, jds: [item, ...s.jds] }));
+    return item;
+  };
+  const updateJd: WorkspaceContextValue["updateJd"] = (id, patch) =>
+    setState((s) => ({
+      ...s,
+      jds: s.jds.map((j) =>
+        j.id === id ? { ...j, ...patch, updated_at: nowIso() } : j
+      ),
+    }));
+  const softDeleteJd = (id: string) => updateJd(id, { deleted_at: nowIso() });
+  const restoreJd = (id: string) => updateJd(id, { deleted_at: null });
+  const purgeJd = (id: string) =>
+    setState((s) => ({ ...s, jds: s.jds.filter((j) => j.id !== id) }));
+
+  // Folder actions
+  const addFolder: WorkspaceContextValue["addFolder"] = (
+    name,
+    jd_id,
+    color = "#2563EB"
+  ) => {
+    const item: CvFolder = {
+      id: makeId("folder"),
+      jd_id,
+      name,
+      color,
+      deleted_at: null,
+      created_at: nowIso(),
+    };
+    setState((s) => ({ ...s, folders: [...s.folders, item] }));
+    return item;
+  };
+  const updateFolder: WorkspaceContextValue["updateFolder"] = (id, patch) =>
+    setState((s) => ({
+      ...s,
+      folders: s.folders.map((f) => (f.id === id ? { ...f, ...patch } : f)),
+    }));
+  const softDeleteFolder = (id: string) =>
+    updateFolder(id, { deleted_at: nowIso() });
+  const restoreFolder = (id: string) => updateFolder(id, { deleted_at: null });
+  const purgeFolder = (id: string) =>
+    setState((s) => ({ ...s, folders: s.folders.filter((f) => f.id !== id) }));
+
+  // CV actions
+  const addCv: WorkspaceContextValue["addCv"] = (input) => {
+    const item: CvEvaluation = {
+      ...input,
+      id: makeId("cv"),
+      deleted_at: null,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    setState((s) => ({ ...s, cvs: [item, ...s.cvs] }));
+    return item;
+  };
+  const updateCv: WorkspaceContextValue["updateCv"] = (id, patch) =>
+    setState((s) => ({
+      ...s,
+      cvs: s.cvs.map((c) => {
+        if (c.id !== id) return c;
+        const next = { ...c, ...patch, updated_at: nowIso() };
+        if (
+          patch.birth_year !== undefined &&
+          patch.birth_year !== null &&
+          patch.age === undefined
+        ) {
+          next.age = new Date().getFullYear() - patch.birth_year;
+        }
+        return next;
+      }),
+    }));
+  const softDeleteCv = (id: string) => updateCv(id, { deleted_at: nowIso() });
+  const restoreCv = (id: string) => updateCv(id, { deleted_at: null });
+  const purgeCv = (id: string) =>
+    setState((s) => ({ ...s, cvs: s.cvs.filter((c) => c.id !== id) }));
+
+  // Post actions
+  const addPost: WorkspaceContextValue["addPost"] = (input) => {
+    const item: SocialPost = {
+      ...input,
+      id: makeId("post"),
+      deleted_at: null,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    setState((s) => ({ ...s, posts: [item, ...s.posts] }));
+    return item;
+  };
+  const updatePost: WorkspaceContextValue["updatePost"] = (id, patch) =>
+    setState((s) => ({
+      ...s,
+      posts: s.posts.map((p) =>
+        p.id === id ? { ...p, ...patch, updated_at: nowIso() } : p
+      ),
+    }));
+  const softDeletePost = (id: string) =>
+    updatePost(id, { deleted_at: nowIso() });
+  const restorePost = (id: string) => updatePost(id, { deleted_at: null });
+  const purgePost = (id: string) =>
+    setState((s) => ({ ...s, posts: s.posts.filter((p) => p.id !== id) }));
+
+  // Reply actions
+  const addReply: WorkspaceContextValue["addReply"] = (input) => {
+    const item: ReplyTemplate = {
+      ...input,
+      id: makeId("reply"),
+      deleted_at: null,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    setState((s) => ({ ...s, replies: [item, ...s.replies] }));
+    return item;
+  };
+  const updateReply: WorkspaceContextValue["updateReply"] = (id, patch) =>
+    setState((s) => ({
+      ...s,
+      replies: s.replies.map((r) =>
+        r.id === id ? { ...r, ...patch, updated_at: nowIso() } : r
+      ),
+    }));
+  const softDeleteReply = (id: string) =>
+    updateReply(id, { deleted_at: nowIso() });
+  const restoreReply = (id: string) => updateReply(id, { deleted_at: null });
+  const purgeReply = (id: string) =>
+    setState((s) => ({ ...s, replies: s.replies.filter((r) => r.id !== id) }));
+
+  return (
+    <WorkspaceContext.Provider
+      value={{
+        ...state,
+        hydrated,
+        darkMode,
+        toggleDarkMode,
+        addJd,
+        updateJd,
+        softDeleteJd,
+        restoreJd,
+        purgeJd,
+        addFolder,
+        updateFolder,
+        softDeleteFolder,
+        restoreFolder,
+        purgeFolder,
+        addCv,
+        updateCv,
+        softDeleteCv,
+        restoreCv,
+        purgeCv,
+        addPost,
+        updatePost,
+        softDeletePost,
+        restorePost,
+        purgePost,
+        addReply,
+        updateReply,
+        softDeleteReply,
+        restoreReply,
+        purgeReply,
+      }}
+    >
+      {children}
+    </WorkspaceContext.Provider>
+  );
+}
+
+export function useWorkspace(): WorkspaceContextValue {
+  const ctx = useContext(WorkspaceContext);
+  if (!ctx) {
+    throw new Error("useWorkspace must be used inside WorkspaceProvider");
+  }
+  return ctx;
+}
