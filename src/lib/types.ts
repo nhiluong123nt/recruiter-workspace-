@@ -87,6 +87,14 @@ export interface WorkspaceEntity {
   submission_templates?: CtvSubmissionTemplate[];
 }
 
+export type JdOutputSectionKey =
+  | "header_info"
+  | "responsibilities"
+  | "requirements"
+  | "working_hours"
+  | "benefits"
+  | "apply_info";
+
 export interface RecruiterProfile {
   recruiter_name: string;
   apply_email: string;
@@ -94,6 +102,9 @@ export interface RecruiterProfile {
   apply_instruction: string;
   default_working_hours: string;
   default_benefits: string;
+  jd_header_prefix?: string;
+  jd_section_order?: JdOutputSectionKey[];
+  jd_hidden_sections?: JdOutputSectionKey[];
 }
 
 export interface JobDescription {

@@ -65,27 +65,109 @@ function stripSensitiveFallback(text: string): { clean: string; removed: string[
   return { clean, removed };
 }
 
+function organizeJdSectionsLocally(text: string): {
+  responsibilities: string;
+  requirements: string;
+  working_hours: string | null;
+  benefits: string | null;
+} {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const buckets = {
+    responsibilities: [] as string[],
+    requirements: [] as string[],
+    working_hours: [] as string[],
+    benefits: [] as string[],
+  };
+  let current: keyof typeof buckets = "responsibilities";
+
+  for (const line of lines) {
+    const l = line.toLowerCase();
+    if (
+      l.includes("mô tả công việc") ||
+      l.includes("nhiệm vụ") ||
+      l.includes("trách nhiệm") ||
+      l.includes("job description")
+    ) {
+      current = "responsibilities";
+      continue;
+    }
+    if (
+      l.includes("yêu cầu") ||
+      l.includes("tiêu chí") ||
+      l.includes("requirement")
+    ) {
+      current = "requirements";
+      continue;
+    }
+    if (
+      l.includes("thời gian làm việc") ||
+      l.includes("giờ làm việc") ||
+      l.includes("ca làm")
+    ) {
+      current = "working_hours";
+      continue;
+    }
+    if (
+      l.includes("quyền lợi") ||
+      l.includes("đãi ngộ") ||
+      l.includes("phúc lợi") ||
+      l.includes("thu nhập") ||
+      l.includes("benefit")
+    ) {
+      current = "benefits";
+      continue;
+    }
+    buckets[current].push(line.startsWith("-") || line.startsWith("•") ? line : `• ${line}`);
+  }
+
+  return {
+    responsibilities: buckets.responsibilities.join("\n"),
+    requirements: buckets.requirements.join("\n"),
+    working_hours: buckets.working_hours.join("\n") || null,
+    benefits: buckets.benefits.join("\n") || null,
+  };
+}
+
 export async function parseRawJd(
   rawText: string,
-  stripSensitive = true
+  stripSensitive = true,
+  options?: {
+    pdfBuffer?: Buffer;
+    fileName?: string;
+    sectionOrder?: string[];
+  }
 ): Promise<ParsedJdResult> {
   const ai = getClient();
+  const orderHint =
+    options?.sectionOrder && options.sectionOrder.length > 0
+      ? `Sắp xếp nội dung content_markdown ĐÚNG theo thứ tự các mục sau: ${options.sectionOrder.join(" -> ")}.`
+      : "Sắp xếp nội dung content_markdown rõ ràng theo thứ tự: MÔ TẢ CÔNG VIỆC -> YÊU CẦU ỨNG VIÊN.";
+
   if (!ai) {
+    const sourceText = rawText.trim() || options?.fileName || "Vị trí tuyển dụng mới";
     const firstLine =
-      rawText.split("\n").find((l) => l.trim())?.trim() || "Vị trí tuyển dụng mới";
+      sourceText.split("\n").find((l) => l.trim())?.trim() || "Vị trí tuyển dụng mới";
     const { clean, removed } = stripSensitive
-      ? stripSensitiveFallback(rawText.trim())
-      : { clean: rawText.trim(), removed: [] };
+      ? stripSensitiveFallback(sourceText)
+      : { clean: sourceText, removed: [] };
+    const sections = organizeJdSectionsLocally(clean);
+    const orderedContent = [
+      sections.responsibilities ? `MÔ TẢ CÔNG VIỆC:\n${sections.responsibilities}` : "",
+      sections.requirements ? `YÊU CẦU ỨNG VIÊN:\n${sections.requirements}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
     return {
-      title: firstLine.slice(0, 80),
-      domain: "Công nghệ thông tin (IT)",
-      industry: "Phần mềm / SaaS",
-      location: "TP. Hồ Chí Minh",
-      experience_level: "2+ năm",
+      title: firstLine.replace(/\.(docx|pdf|txt)$/i, "").slice(0, 80),
+      domain: "",
+      industry: "",
+      location: "",
+      experience_level: "",
       salary_range: null,
-      working_hours: null,
-      benefits: null,
-      content_markdown: clean,
+      working_hours: sections.working_hours,
+      benefits: sections.benefits,
+      content_markdown: cleanTextForSocialCopy(orderedContent || clean),
       removed_sensitive_items: removed,
       demo_mode: true,
     };
@@ -93,13 +175,14 @@ export async function parseRawJd(
 
   const sensitiveRule = stripSensitive
     ? `QUY TẮC XÓA THÔNG TIN NHẠY CẢM (BẮT BUỘC):
-- Loại bỏ hoàn toàn khỏi content_markdown & benefits: tên công ty/đối tác nguồn, email/SĐT/Zalo của HR cũ, link form ứng tuyển cũ, thông tin phí dịch vụ/hoa hồng, ghi chú nội bộ.
+- Loại bỏ hoàn toàn khỏi content_markdown & benefits: tên công ty/đối tác nguồn, email/SĐT/Zalo của HR cũ, link form ứng tuyển cũ, thông tin phí dịch vụ/hoa hồng, ghi chú nội bộ CTV.
 - Liệt kê ngắn gọn các mục nhạy cảm đã xóa vào mảng "removed_sensitive_items".`
     : `- Giữ nguyên thông tin gốc, trả về "removed_sensitive_items": [].`;
 
-  const prompt = `Bạn là trợ lý tuyển dụng cao cấp. Hãy phân tích văn bản JD có sẵn dưới đây thành JSON chuẩn.
+  const prompt = `Bạn là trợ lý tuyển dụng cao cấp. Hãy đọc và lọc nội dung JD dưới đây thành JSON chuẩn, sạch sẽ, không chứa ký tự Markdown (*, **, ##).
 Nếu trường nào không có trong văn bản, trả về "" (hoặc null cho salary_range, working_hours, benefits), tuyệt đối không bịa.
 ${sensitiveRule}
+${orderHint}
 Trả về ĐÚNG JSON:
 {
   "title": "Tên vị trí",
@@ -110,20 +193,35 @@ Trả về ĐÚNG JSON:
   "salary_range": "Mức lương hoặc null",
   "working_hours": "Giờ làm việc hoặc null",
   "benefits": "Đãi ngộ / Phúc lợi (dạng gạch đầu dòng •) hoặc null",
-  "content_markdown": "Mô tả công việc & Yêu cầu ứng viên sạch sẽ (dùng gạch đầu dòng •, không dính thông tin nhạy cảm)",
+  "content_markdown": "Nội dung MÔ TẢ CÔNG VIỆC và YÊU CẦU ỨNG VIÊN sạch sẽ, sắp xếp theo đúng thứ tự yêu cầu (dùng gạch đầu dòng •, không dính thông tin nhạy cảm, không dùng *, **, ##)",
   "removed_sensitive_items": ["Danh sách mục nhạy cảm đã xóa"]
 }
+${rawText.trim() ? `\nVĂN BẢN JD GỬI VÀO:\n${rawText}` : "\nHãy đọc nội dung từ file PDF JD đính kèm."}`;
 
-VĂN BẢN JD GỬI VÀO:
-${rawText}`;
+  const contents = options?.pdfBuffer
+    ? [
+        {
+          inlineData: {
+            mimeType: "application/pdf",
+            data: options.pdfBuffer.toString("base64"),
+          },
+        },
+        prompt,
+      ]
+    : prompt;
 
   const response = await ai.models.generateContent({
     model: MODEL_NAME,
-    contents: prompt,
+    contents,
     config: { responseMimeType: "application/json" },
   });
 
-  return safeJsonParse<ParsedJdResult>(response.text ?? "{}");
+  const parsed = safeJsonParse<ParsedJdResult>(response.text ?? "{}");
+  return {
+    ...parsed,
+    content_markdown: cleanTextForSocialCopy(parsed.content_markdown ?? ""),
+    benefits: parsed.benefits ? cleanTextForSocialCopy(parsed.benefits) : null,
+  };
 }
 
 const PLATFORM_RULES: Record<SocialPlatform, string> = {
