@@ -1,12 +1,24 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { WorkspaceProvider } from "@/lib/store";
 import { AppShell } from "@/components/AppShell";
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  themeColor: "#F7F8FA",
+};
+
 export const metadata: Metadata = {
-  title: "AI Recruiter Workspace",
+  title: "RecruitApp — AI Recruiter Workspace",
   description:
-    "Không gian quản lý tuyển dụng cá nhân: Kho JD kiểu Google Docs, AI Viết bài MXH, Kho CV theo thư mục & Kho Trả lời ứng viên.",
+    "Không gian quản lý tuyển dụng cá nhân: Kho JD kiểu Google Docs, AI Viết bài MXH, Poster Studio, Kho CV & Lịch phỏng vấn.",
+  appleWebApp: {
+    capable: true,
+    title: "RecruitApp",
+    statusBarStyle: "default",
+  },
 };
 
 export default function RootLayout({
