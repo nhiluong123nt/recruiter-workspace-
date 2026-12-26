@@ -205,8 +205,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         workspace_id:
           e.workspace_id || (e.jd_id ? jdWsMap.get(e.jd_id) : undefined) || "ws-company",
       })),
-      domains: parsed.domains ?? DEFAULT_DOMAINS,
-      industries: parsed.industries ?? DEFAULT_INDUSTRIES,
+      domains: (parsed.domains ?? DEFAULT_DOMAINS).filter(
+        (d) => !/câu hỏi thường gặp|thắc mắc|trang tính/i.test(d)
+      ),
+      industries: (parsed.industries ?? DEFAULT_INDUSTRIES).filter(
+        (i) => !/câu hỏi thường gặp|thắc mắc|trang tính/i.test(i)
+      ),
       sources: parsed.sources ?? DEFAULT_SOURCES,
       recruiterProfile: parsed.recruiterProfile ?? DEFAULT_RECRUITER_PROFILE,
       ctvProfile: parsed.ctvProfile ?? {

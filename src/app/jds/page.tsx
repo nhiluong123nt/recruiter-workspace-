@@ -1572,6 +1572,7 @@ export default function JdsPage() {
 
       {showPlaybookModal && currentWorkspace && (
         <CtvPlaybookModal
+          key={currentWorkspace.id}
           workspace={currentWorkspace}
           onClose={() => setShowPlaybookModal(false)}
           onSaveWorkspace={(patch) => updateWorkspace(currentWorkspace.id, patch)}
