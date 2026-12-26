@@ -118,7 +118,7 @@ function findHeaderRow(rows: string[][]): { index: number; score: number } {
     const joined = rows[i].map(norm);
     let score = 0;
     for (const cell of joined) {
-      if (!cell) continue;
+      if (!cell || cell.length > 48) continue; // Header cột thật luôn ngắn gọn, không phải câu FAQ dài
       if (jdHeaderKeywords.some((k) => cell.includes(k))) score += 2;
       if (trackingHeaderKeywords.some((k) => cell.includes(k))) score += 2;
     }
@@ -128,6 +128,85 @@ function findHeaderRow(rows: string[][]): { index: number; score: number } {
     }
   }
   return { index: bestIdx, score: bestScore };
+}
+
+function splitLocationAndInternalNotes(rawLocation: string): {
+  cleanLocation: string;
+  internalLocationNotes: string;
+} {
+  if (!rawLocation.trim()) {
+    return { cleanLocation: "", internalLocationNotes: "" };
+  }
+  const lines = rawLocation
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const publicLines: string[] = [];
+  const internalLines: string[] = [];
+  let inInternalBlock = false;
+
+  for (const line of lines) {
+    const l = norm(line);
+    const hasPhone = /(?:\+84|0)(?:[\s.-]?\d){8,10}/.test(line);
+    const hasUrl = /https?:\/\//i.test(line);
+    const isInternal =
+      l.includes("liên hệ") ||
+      l.includes("ctv") ||
+      l.includes("hoa hồng") ||
+      l.includes("chi trả hh") ||
+      l.includes("chốt lịch") ||
+      l.includes("thời gian nhận phỏng vấn") ||
+      l.startsWith("ghi chú") ||
+      hasPhone ||
+      hasUrl;
+
+    if (l.startsWith("ghi chú")) {
+      inInternalBlock = true;
+    }
+
+    if (isInternal || inInternalBlock) {
+      internalLines.push(line);
+    } else {
+      const cleaned = line
+        .replace(/^[-•*\s]*địa điểm(?: phỏng vấn(?: và làm việc)?)?\s*:\s*/i, "")
+        .trim();
+      if (cleaned) publicLines.push(cleaned);
+    }
+  }
+
+  let cleanLocation = publicLines.join(" | ").replace(/\s+/g, " ").trim();
+  if (!cleanLocation && lines[0]) {
+    cleanLocation = lines[0]
+      .replace(/^[-•*\s]*địa điểm(?: phỏng vấn(?: và làm việc)?)?\s*:\s*/i, "")
+      .replace(/(?:\+84|0)(?:[\s.-]?\d){8,10}/g, "")
+      .replace(/https?:\/\/\S+/gi, "")
+      .trim();
+  }
+  if (cleanLocation.length > 110) {
+    cleanLocation = `${cleanLocation.slice(0, 107).replace(/\s+\S*$/, "")}...`;
+  }
+
+  return {
+    cleanLocation,
+    internalLocationNotes: internalLines.join("\n"),
+  };
+}
+
+function extractCleanSalarySummary(rawSalary: string): string | null {
+  const s = rawSalary.trim();
+  if (!s) return null;
+  // Ưu tiên bắt đúng dải thu nhập (VD: "6.000.000 - 8.000.000đ/tháng", "9 – 13 triệu đồng/tháng", "400.000 đồng/ca")
+  const rangeMatch = s.match(
+    /(?:thu nhập\s*:?\s*)?(\d[\d.,]*\s*(?:[-–~]\s*\d[\d.,]*)?\s*(?:triệu(?:\s*đồng)?|tr|đồng|đ|vnd|k)(?:\s*\/\s*(?:tháng|ca|giờ|ngày))?)/i
+  );
+  if (rangeMatch?.[1]) {
+    return rangeMatch[1].replace(/\s+/g, " ").trim();
+  }
+  const firstLine = s.split(/\r?\n/).find((l) => l.trim())?.trim() ?? "";
+  if (!firstLine) return null;
+  const cleanFirst = firstLine.replace(/^[-•*\s]+/, "");
+  if (cleanFirst.length <= 65) return cleanFirst;
+  return `${cleanFirst.slice(0, 62).replace(/\s+\S*$/, "")}...`;
 }
 
 function guessCol(headers: string[], keywords: string[]): number {
@@ -146,10 +225,16 @@ function inferIndustryFromTabName(tabName: string): string {
   if (
     !cleaned ||
     l.includes("sheet") ||
+    l.includes("trang tính") ||
     l.includes("danh sách") ||
     l.includes("vị trí") ||
     l.includes("tổng hợp") ||
-    l.includes("job")
+    l.includes("job") ||
+    l.includes("câu hỏi") ||
+    l.includes("thắc mắc") ||
+    l.includes("hướng dẫn") ||
+    l.includes("quy trình") ||
+    l.includes("thông tin chương trình")
   ) {
     return "";
   }
@@ -373,8 +458,27 @@ function classifyAndParseTab(
     };
   }
 
+  // 1b. Check FAQ / Guide tab BEFORE JD (tránh tab "Các câu hỏi thường gặp" bị nhận nhầm thành JD)
+  const topRowsText = norm(
+    rows
+      .slice(0, 3)
+      .flat()
+      .join(" | ")
+  );
+  const isExplicitFaqOrGuide =
+    tabLower.includes("câu hỏi") ||
+    tabLower.includes("thắc mắc") ||
+    tabLower.includes("faq") ||
+    tabLower.includes("hướng dẫn") ||
+    tabLower.includes("quy trình") ||
+    tabLower.includes("thông tin chương trình") ||
+    tabLower.includes("chính sách") ||
+    (topRowsText.includes("câu hỏi") &&
+      (topRowsText.includes("giải đáp") || topRowsText.includes("trả lời")));
+
   // 2. Check JD table
   const hasJdColumns =
+    !isExplicitFaqOrGuide &&
     headerScore >= 4 &&
     (headersJoined.includes("vị trí") ||
       headersJoined.includes("link job") ||
@@ -496,30 +600,32 @@ function classifyAndParseTab(
         blindSignal.includes("ẩn danh") ||
         blindSignal.includes("không công khai");
 
+      // Tách sạch Địa điểm công khai vs SĐT/Liên hệ/Google Maps/Cảnh báo HH CTV đưa vào Ghi chú nội bộ
+      const { cleanLocation, internalLocationNotes } =
+        splitLocationAndInternalNotes(location);
+
       // Sensitive internal notes (commission, warranty, form type, internal contact notes)
       const internalParts = [
         jobCode ? `Mã Job: ${jobCode}` : "",
         formType ? `Hình thức tính phí: ${formType}` : "",
         commission ? `Hoa hồng / Cơ chế CTV:\n${commission}` : "",
         warranty ? `Bảo hành: ${warranty}` : "",
+        internalLocationNotes
+          ? `Liên hệ & Lịch PV nội bộ:\n${internalLocationNotes}`
+          : "",
         notes ? `Ghi chú từ Sheet CTV:\n${notes}` : "",
       ].filter(Boolean);
 
-      // Public-safe JD markdown
+      // Public-safe JD markdown (không lặp lại Giờ làm việc & Quyền lợi vì đã có ô riêng)
       const contentParts = [
         desc ? `MÔ TẢ CÔNG VIỆC:\n${desc}` : "",
         req ? `YÊU CẦU ỨNG VIÊN:\n${req}` : "",
-        workTime ? `THỜI GIAN LÀM VIỆC:\n${workTime}` : "",
-        salary ? `THU NHẬP & QUYỀN LỢI:\n${salary}` : "",
         !desc && !req && notes && !blindSignal.includes("không public")
           ? `THÔNG TIN THÊM:\n${notes}`
           : "",
       ].filter(Boolean);
 
-      const salaryShort =
-        salary.length > 0 && salary.length <= 80
-          ? salary
-          : salary.match(/(?:thu nhập|lương)[^\n]{0,60}/i)?.[0]?.trim() || null;
+      const salaryShort = extractCleanSalarySummary(salary);
 
       const isActive = status === "open" || status === "urgent";
       const rowKey = `${norm(defaultSourceName)}::${norm(tabName)}::${norm(cleanTitle)}::${norm(rawCompany).slice(0, 40)}`;
@@ -544,7 +650,7 @@ function classifyAndParseTab(
             : rawCompany || "Doanh nghiệp đối tác",
           domain: inferredIndustry || "Tổng hợp",
           industry: inferredIndustry || "Chưa phân loại",
-          location: location.replace(/\s+/g, " ").trim(),
+          location: cleanLocation,
           experience_level: req.length <= 90 ? req : "",
           salary_range: salaryShort,
           working_hours: workTime || null,

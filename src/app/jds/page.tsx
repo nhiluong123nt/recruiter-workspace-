@@ -85,6 +85,7 @@ type ExtraFilterKey = "industry" | "location" | "experience" | "source_name";
 export default function JdsPage() {
   const {
     workspaces,
+    activeWorkspaceId,
     jds,
     domains,
     industries,
@@ -592,6 +593,29 @@ export default function JdsPage() {
     URL.revokeObjectURL(url);
   };
 
+  // Tự động đồng bộ khung chi tiết bên phải khi đổi Workspace (không giữ JD cũ của workspace trước)
+  React.useEffect(() => {
+    setCheckedIds([]);
+    if (activeJds.length > 0) {
+      const stillExists = activeJds.find((j) => j.id === selectedId);
+      if (stillExists) {
+        openExisting(stillExists);
+      } else {
+        openExisting(activeJds[0]);
+      }
+    } else {
+      setSelectedId(null);
+      setIsCreating(true);
+      setForm({
+        ...EMPTY_JD,
+        working_hours: recruiterProfile.default_working_hours,
+        benefits: recruiterProfile.default_benefits,
+        apply_instruction: recruiterProfile.apply_instruction,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkspaceId]);
+
   React.useEffect(() => {
     if (!isCreating && selectedJd && form.title === "" && selectedJd.title !== "") {
       openExisting(selectedJd);
@@ -808,7 +832,7 @@ export default function JdsPage() {
 
       {/* Split view */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-4 space-y-2.5 max-h-[75vh] overflow-y-auto pr-1">
+        <div className="lg:col-span-4 space-y-2.5 max-h-[75vh] overflow-y-auto overflow-x-hidden pr-1">
           {filteredJds.length > 0 && (
             <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-white/95 dark:bg-[#111113]/95 backdrop-blur border border-slate-200 dark:border-zinc-800">
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer select-none">
@@ -915,7 +939,10 @@ export default function JdsPage() {
                         </span>
                       )}
                       {jd.location && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">
+                        <span
+                          title={jd.location}
+                          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 max-w-full truncate inline-block"
+                        >
                           {jd.location}
                         </span>
                       )}
@@ -1291,11 +1318,12 @@ export default function JdsPage() {
                   className="px-3 py-1.5 text-xs rounded-lg border border-purple-200 dark:border-purple-800 bg-white dark:bg-zinc-900"
                 />
               </div>
-              <input
+              <textarea
+                rows={3}
                 value={form.internal_notes ?? ""}
                 onChange={(e) => setForm({ ...form, internal_notes: e.target.value })}
-                placeholder="Ghi chú nội bộ (phí dịch vụ, người liên hệ — KHÔNG đưa vào bài đăng)"
-                className="w-full px-3 py-1.5 text-xs rounded-lg border border-purple-200 dark:border-purple-800 bg-white dark:bg-zinc-900"
+                placeholder="Ghi chú nội bộ (hoa hồng, bảo hành, người liên hệ PV — KHÔNG đưa vào bài đăng)"
+                className="w-full px-3 py-2 text-xs leading-relaxed rounded-lg border border-purple-200 dark:border-purple-800 bg-white dark:bg-zinc-900"
               />
             </div>
           )}
@@ -1330,24 +1358,26 @@ export default function JdsPage() {
               <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
                 Giờ làm việc (tự điền theo Mẫu của bạn)
               </label>
-              <input
+              <textarea
+                rows={3}
                 value={form.working_hours ?? ""}
                 onChange={(e) => setForm({ ...form, working_hours: e.target.value })}
                 placeholder="VD: Thứ 2 – Thứ 6 (08:30 – 17:30)"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="w-full px-3 py-2 text-xs leading-relaxed rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
                 Yêu cầu gửi hồ sơ theo mẫu (kèm mail/Zalo của bạn khi Copy)
               </label>
-              <input
+              <textarea
+                rows={3}
                 value={form.apply_instruction ?? ""}
                 onChange={(e) =>
                   setForm({ ...form, apply_instruction: e.target.value })
                 }
                 placeholder="VD: Gửi CV PDF tiêu đề [Vị trí] - [Họ tên] kèm Portfolio..."
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                className="w-full px-3 py-2 text-xs leading-relaxed rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
               />
             </div>
             <div className="md:col-span-2">
