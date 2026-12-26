@@ -41,9 +41,17 @@ const QUICK_POST_REQS = [
 ];
 
 export default function PostsPage() {
-  const { jds, posts, addPost, updatePost, softDeletePost } = useWorkspace();
-  const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
-  const activePosts = useMemo(() => posts.filter((p) => !p.deleted_at), [posts]);
+  const { jds, posts, matchesActiveWorkspace, addPost, updatePost, softDeletePost } =
+    useWorkspace();
+  const activeJds = useMemo(
+    () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
+    [jds, matchesActiveWorkspace]
+  );
+  const activePosts = useMemo(
+    () =>
+      posts.filter((p) => !p.deleted_at && matchesActiveWorkspace(p.workspace_id)),
+    [posts, matchesActiveWorkspace]
+  );
 
   // Generator state + custom requirements
   const [genJdId, setGenJdId] = useState(activeJds[0]?.id ?? "");

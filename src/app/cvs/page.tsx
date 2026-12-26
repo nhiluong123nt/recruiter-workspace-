@@ -64,6 +64,8 @@ export default function CvsPage() {
     jds,
     folders,
     cvs,
+    matchesActiveWorkspace,
+    activeWorkspaceLabel,
     addFolder,
     softDeleteFolder,
     addCv,
@@ -73,14 +75,26 @@ export default function CvsPage() {
     softDeleteCv,
   } = useWorkspace();
 
-  const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
+  const activeJds = useMemo(
+    () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
+    [jds, matchesActiveWorkspace]
+  );
   const activeFolders = useMemo(
-    () => folders.filter((f) => !f.deleted_at),
-    [folders]
+    () =>
+      folders.filter(
+        (f) => !f.deleted_at && matchesActiveWorkspace(f.workspace_id)
+      ),
+    [folders, matchesActiveWorkspace]
   );
   const activeCvs = useMemo(
-    () => cvs.filter((c) => !c.deleted_at && !c.archived_at),
-    [cvs]
+    () =>
+      cvs.filter(
+        (c) =>
+          !c.deleted_at &&
+          !c.archived_at &&
+          matchesActiveWorkspace(c.workspace_id)
+      ),
+    [cvs, matchesActiveWorkspace]
   );
 
   // Tree navigation (Industry -> Position/JD + Custom Folders)
@@ -338,8 +352,11 @@ export default function CvsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-            Kho CV & Thư mục theo Ngành / Vị trí
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-2">
+            <span>Kho CV & Thư mục theo Ngành / Vị trí</span>
+            <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#ECEBFF] text-[#5B5CE6]">
+              {activeWorkspaceLabel}
+            </span>
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400">
             Xếp cây thư mục theo Ngành → Vị trí tuyển dụng, lọc nhanh Đạt / Không đạt / % / Thời gian & xuất Excel.

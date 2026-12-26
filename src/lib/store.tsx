@@ -7,6 +7,7 @@ import {
   DEFAULT_INDUSTRIES,
   DEFAULT_RECRUITER_PROFILE,
   DEFAULT_SOURCES,
+  DEFAULT_WORKSPACES,
   SEED_CVS,
   SEED_EVENTS,
   SEED_FOLDERS,
@@ -22,11 +23,14 @@ import type {
   RecruiterProfile,
   ReplyTemplate,
   SocialPost,
+  WorkspaceEntity,
+  WorkspaceKind,
 } from "@/lib/types";
 
 const STORAGE_KEY = "ai_recruiter_workspace_v1";
 
 interface WorkspaceState {
+  workspaces: WorkspaceEntity[];
   jds: JobDescription[];
   folders: CvFolder[];
   cvs: CvEvaluation[];
@@ -37,6 +41,7 @@ interface WorkspaceState {
   industries: string[];
   sources: string[];
   recruiterProfile: RecruiterProfile;
+  ctvProfile: RecruiterProfile;
 }
 
 export type CloudSyncStatus = "local" | "loading" | "saving" | "synced" | "error";
@@ -48,6 +53,21 @@ interface WorkspaceContextValue extends WorkspaceState {
   darkMode: boolean;
   toggleDarkMode: () => void;
   signOut: () => Promise<void>;
+  // Multi-Workspace Isolation (v2)
+  activeWorkspaceId: string; // "ws-company" | "ctv_all" | "all" | specific CTV id
+  setActiveWorkspaceId: (id: string) => void;
+  activeWorkspaceLabel: string;
+  activeProfile: RecruiterProfile;
+  addWorkspace: (name: string, kind: WorkspaceKind, sheetUrl?: string | null) => WorkspaceEntity;
+  updateWorkspace: (id: string, patch: Partial<WorkspaceEntity>) => void;
+  deleteWorkspace: (id: string) => void;
+  matchesActiveWorkspace: (workspaceId?: string) => boolean;
+  getDefaultWorkspaceIdForNewItem: () => string;
+  // Live Google Sheet Sync (v2)
+  sheetSyncing: boolean;
+  syncNotice: string | null;
+  syncWorkspaceSheet: (workspaceId: string) => Promise<{ added: number; updated: number; error?: string }>;
+  syncAllSheets: () => Promise<void>;
   updateRecruiterProfile: (patch: Partial<RecruiterProfile>) => void;
   addDomain: (name: string) => void;
   addIndustry: (name: string) => void;
@@ -107,9 +127,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>("local");
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState(false);
+  const [activeWorkspaceId, setActiveWorkspaceIdState] = useState<string>("ws-company");
+  const [sheetSyncing, setSheetSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const userIdRef = useRef<string | null>(null);
   const skipNextCloudSaveRef = useRef(false);
   const [state, setState] = useState<WorkspaceState>({
+    workspaces: DEFAULT_WORKSPACES,
     jds: SEED_JDS,
     folders: SEED_FOLDERS,
     cvs: SEED_CVS,
@@ -120,27 +144,62 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     industries: DEFAULT_INDUSTRIES,
     sources: DEFAULT_SOURCES,
     recruiterProfile: DEFAULT_RECRUITER_PROFILE,
+    ctvProfile: {
+      ...DEFAULT_RECRUITER_PROFILE,
+      recruiter_name: "CTV Tuyển dụng (Cá nhân)",
+    },
   });
 
-  const normalizeState = (parsed: Partial<WorkspaceState>): WorkspaceState => ({
-    jds: (parsed.jds ?? SEED_JDS).map((j) => ({
+  const normalizeState = (parsed: Partial<WorkspaceState>): WorkspaceState => {
+    const workspaces =
+      parsed.workspaces && parsed.workspaces.length > 0
+        ? parsed.workspaces
+        : DEFAULT_WORKSPACES;
+    const jds = (parsed.jds ?? SEED_JDS).map((j) => ({
       ...j,
+      workspace_id:
+        j.workspace_id || (j.source_type === "external" ? "ws-ctv-a" : "ws-company"),
       source_name:
         j.source_name ||
         (j.source_type === "external"
-          ? "Google Sheet nguồn ngoài"
-          : "Công ty nội bộ"),
-    })),
-    folders: parsed.folders ?? SEED_FOLDERS,
-    cvs: parsed.cvs ?? SEED_CVS,
-    posts: parsed.posts ?? SEED_POSTS,
-    replies: parsed.replies ?? SEED_REPLIES,
-    events: parsed.events ?? SEED_EVENTS,
-    domains: parsed.domains ?? DEFAULT_DOMAINS,
-    industries: parsed.industries ?? DEFAULT_INDUSTRIES,
-    sources: parsed.sources ?? DEFAULT_SOURCES,
-    recruiterProfile: parsed.recruiterProfile ?? DEFAULT_RECRUITER_PROFILE,
-  });
+          ? "CTV Công ty A"
+          : "Công ty tôi"),
+    }));
+    const jdWsMap = new Map(jds.map((j) => [j.id, j.workspace_id || "ws-company"]));
+
+    return {
+      workspaces,
+      jds,
+      folders: (parsed.folders ?? SEED_FOLDERS).map((f) => ({
+        ...f,
+        workspace_id:
+          f.workspace_id || (f.jd_id ? jdWsMap.get(f.jd_id) : undefined) || "ws-company",
+      })),
+      cvs: (parsed.cvs ?? SEED_CVS).map((c) => ({
+        ...c,
+        workspace_id: c.workspace_id || jdWsMap.get(c.jd_id) || "ws-company",
+      })),
+      posts: (parsed.posts ?? SEED_POSTS).map((p) => ({
+        ...p,
+        workspace_id:
+          p.workspace_id || (p.jd_id ? jdWsMap.get(p.jd_id) : undefined) || "ws-company",
+      })),
+      replies: parsed.replies ?? SEED_REPLIES,
+      events: (parsed.events ?? SEED_EVENTS).map((e) => ({
+        ...e,
+        workspace_id:
+          e.workspace_id || (e.jd_id ? jdWsMap.get(e.jd_id) : undefined) || "ws-company",
+      })),
+      domains: parsed.domains ?? DEFAULT_DOMAINS,
+      industries: parsed.industries ?? DEFAULT_INDUSTRIES,
+      sources: parsed.sources ?? DEFAULT_SOURCES,
+      recruiterProfile: parsed.recruiterProfile ?? DEFAULT_RECRUITER_PROFILE,
+      ctvProfile: parsed.ctvProfile ?? {
+        ...DEFAULT_RECRUITER_PROFILE,
+        recruiter_name: "CTV Tuyển dụng (Cá nhân)",
+      },
+    };
+  };
 
   useEffect(() => {
     let active = true;
@@ -190,18 +249,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               setCloudError(null);
             } else {
               // First login on Cloud: push initial/local state up to Supabase immediately
-              const seedToPush = localInitial ?? {
-                jds: SEED_JDS,
-                folders: SEED_FOLDERS,
-                cvs: SEED_CVS,
-                posts: SEED_POSTS,
-                replies: SEED_REPLIES,
-                events: SEED_EVENTS,
-                domains: DEFAULT_DOMAINS,
-                industries: DEFAULT_INDUSTRIES,
-                sources: DEFAULT_SOURCES,
-                recruiterProfile: DEFAULT_RECRUITER_PROFILE,
-              };
+              const seedToPush = localInitial ?? normalizeState({});
               const { error: upsertErr } = await supabase
                 .from("workspace_snapshots")
                 .upsert(
@@ -296,13 +344,242 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const setActiveWorkspaceId = (id: string) => {
+    setActiveWorkspaceIdState(id);
+    try {
+      localStorage.setItem("ai_recruiter_active_ws", id);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    try {
+      const savedWs = localStorage.getItem("ai_recruiter_active_ws");
+      if (savedWs) setActiveWorkspaceIdState(savedWs);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const ctvWorkspaceIds = new Set(
+    state.workspaces.filter((w) => w.kind === "ctv").map((w) => w.id)
+  );
+
+  const matchesActiveWorkspace = (workspaceId?: string) => {
+    const wsId = workspaceId || "ws-company";
+    if (activeWorkspaceId === "all") return true;
+    if (activeWorkspaceId === "ctv_all") return ctvWorkspaceIds.has(wsId);
+    return wsId === activeWorkspaceId;
+  };
+
+  const getDefaultWorkspaceIdForNewItem = () => {
+    if (activeWorkspaceId === "all") return "ws-company";
+    if (activeWorkspaceId === "ctv_all") {
+      return state.workspaces.find((w) => w.kind === "ctv")?.id ?? "ws-ctv-a";
+    }
+    return activeWorkspaceId;
+  };
+
+  const activeWorkspaceObj = state.workspaces.find(
+    (w) => w.id === activeWorkspaceId
+  );
+  const activeWorkspaceLabel =
+    activeWorkspaceId === "all"
+      ? "Tất cả (Công ty + CTV)"
+      : activeWorkspaceId === "ctv_all"
+      ? "Tất cả đối tác CTV"
+      : activeWorkspaceObj?.name ?? "Công ty tôi";
+
+  const isCtvMode =
+    activeWorkspaceId === "ctv_all" || activeWorkspaceObj?.kind === "ctv";
+  const activeProfile = isCtvMode ? state.ctvProfile : state.recruiterProfile;
+
+  const addWorkspace = (
+    name: string,
+    kind: WorkspaceKind,
+    sheetUrl: string | null = null
+  ) => {
+    const ws: WorkspaceEntity = {
+      id: makeId(kind === "ctv" ? "ws-ctv" : "ws-co"),
+      name: name.trim(),
+      kind,
+      sheet_url: sheetUrl?.trim() || null,
+      auto_blind: kind === "ctv",
+      last_synced_at: null,
+    };
+    setState((s) => ({
+      ...s,
+      workspaces: [...s.workspaces, ws],
+      sources: s.sources.includes(ws.name) ? s.sources : [...s.sources, ws.name],
+    }));
+    return ws;
+  };
+
+  const updateWorkspace = (id: string, patch: Partial<WorkspaceEntity>) =>
+    setState((s) => ({
+      ...s,
+      workspaces: s.workspaces.map((w) => (w.id === id ? { ...w, ...patch } : w)),
+    }));
+
+  const deleteWorkspace = (id: string) => {
+    if (id === "ws-company") return; // Never delete primary company workspace
+    setState((s) => ({
+      ...s,
+      workspaces: s.workspaces.filter((w) => w.id !== id),
+    }));
+    if (activeWorkspaceId === id) setActiveWorkspaceId("ws-company");
+  };
+
+  const syncWorkspaceSheet = async (workspaceId: string) => {
+    const ws = state.workspaces.find((w) => w.id === workspaceId);
+    if (!ws?.sheet_url) {
+      return { added: 0, updated: 0, error: "Chưa gắn link Google Sheet cho nguồn này." };
+    }
+    setSheetSyncing(true);
+    try {
+      const res = await fetch("/api/sheets/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sheetUrl: ws.sheet_url }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setSyncNotice(json.error || "Lỗi đồng bộ Google Sheet.");
+        return { added: 0, updated: 0, error: json.error || "Lỗi đồng bộ Sheet" };
+      }
+
+      const rows = (json.data?.rows ?? []) as {
+        row_key: string;
+        title: string;
+        domain: string;
+        industry: string;
+        location: string;
+        experience_level: string;
+        salary_range: string | null;
+        status: "urgent" | "open" | "on_hold" | "closed";
+        google_doc_url: string | null;
+        sheet_raw_content: string;
+      }[];
+
+      let added = 0;
+      let updated = 0;
+      const syncedAt = new Date().toISOString();
+
+      setState((s) => {
+        const nextJds = [...s.jds];
+        for (const r of rows) {
+          const existingIdx = nextJds.findIndex(
+            (j) =>
+              !j.deleted_at &&
+              (j.workspace_id || "ws-company") === ws.id &&
+              ((j.sheet_row_key && j.sheet_row_key === r.row_key) ||
+                j.title.trim().toLowerCase() === r.row_key)
+          );
+
+          if (existingIdx >= 0) {
+            const cur = nextJds[existingIdx];
+            // DUAL-LAYER PROTECTION: Never overwrite user's edited JD version!
+            nextJds[existingIdx] = {
+              ...cur,
+              status: r.status,
+              sheet_row_key: r.row_key,
+              sheet_raw_content: r.sheet_raw_content,
+              google_doc_url: r.google_doc_url || cur.google_doc_url,
+              last_synced_at: syncedAt,
+              ...(cur.is_edited_by_me
+                ? {}
+                : {
+                    domain: r.domain || cur.domain,
+                    industry: r.industry || cur.industry,
+                    location: r.location || cur.location,
+                    experience_level: r.experience_level || cur.experience_level,
+                    salary_range: r.salary_range ?? cur.salary_range,
+                    content_markdown: r.sheet_raw_content || cur.content_markdown,
+                  }),
+            };
+            updated += 1;
+          } else {
+            const profile = ws.kind === "ctv" ? s.ctvProfile : s.recruiterProfile;
+            nextJds.unshift({
+              id: makeId("jd"),
+              workspace_id: ws.id,
+              title: r.title,
+              source_type: ws.kind === "ctv" ? "external" : "internal",
+              source_name: ws.name,
+              is_blind: ws.auto_blind,
+              internal_company_name: ws.kind === "ctv" ? ws.name : null,
+              internal_notes: null,
+              public_company_alias: null,
+              domain: r.domain,
+              industry: r.industry,
+              location: r.location,
+              experience_level: r.experience_level,
+              salary_range: r.salary_range,
+              working_hours: profile.default_working_hours,
+              benefits: profile.default_benefits,
+              apply_instruction: profile.apply_instruction,
+              headcount: 1,
+              deadline: null,
+              status: r.status,
+              content_markdown: r.sheet_raw_content,
+              sheet_row_key: r.row_key,
+              sheet_raw_content: r.sheet_raw_content,
+              is_edited_by_me: false,
+              is_new_from_sheet: true,
+              google_doc_url: r.google_doc_url,
+              last_synced_at: syncedAt,
+              deleted_at: null,
+              created_at: syncedAt,
+              updated_at: syncedAt,
+            });
+            added += 1;
+          }
+        }
+
+        return {
+          ...s,
+          jds: nextJds,
+          workspaces: s.workspaces.map((w) =>
+            w.id === ws.id ? { ...w, last_synced_at: syncedAt } : w
+          ),
+        };
+      });
+
+      setSyncNotice(
+        `Đã đồng bộ ${ws.name}: +${added} job mới, cập nhật ${updated} job (giữ nguyên các bản JD bạn đã sửa).`
+      );
+      setTimeout(() => setSyncNotice(null), 5000);
+      return { added, updated };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Lỗi đồng bộ Sheet";
+      setSyncNotice(msg);
+      return { added: 0, updated: 0, error: msg };
+    } finally {
+      setSheetSyncing(false);
+    }
+  };
+
+  const syncAllSheets = async () => {
+    const linked = state.workspaces.filter((w) => Boolean(w.sheet_url));
+    if (linked.length === 0) {
+      setSyncNotice("Chưa có nguồn nào gắn link Google Sheet. Bấm Quản lý nguồn để gắn link!");
+      setTimeout(() => setSyncNotice(null), 4000);
+      return;
+    }
+    for (const ws of linked) {
+      await syncWorkspaceSheet(ws.id);
+    }
+  };
+
   const nowIso = () => new Date().toISOString();
 
   const updateRecruiterProfile = (patch: Partial<RecruiterProfile>) =>
-    setState((s) => ({
-      ...s,
-      recruiterProfile: { ...s.recruiterProfile, ...patch },
-    }));
+    setState((s) =>
+      isCtvMode
+        ? { ...s, ctvProfile: { ...s.ctvProfile, ...patch } }
+        : { ...s, recruiterProfile: { ...s.recruiterProfile, ...patch } }
+    );
 
   // Taxonomy helpers
   const addDomain = (name: string) => {
@@ -333,6 +610,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const addJd: WorkspaceContextValue["addJd"] = (input) => {
     const item: JobDescription = {
       ...input,
+      workspace_id: input.workspace_id || getDefaultWorkspaceIdForNewItem(),
+      is_edited_by_me: input.is_edited_by_me ?? true,
       id: makeId("jd"),
       deleted_at: null,
       created_at: nowIso(),
@@ -345,7 +624,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setState((s) => ({
       ...s,
       jds: s.jds.map((j) =>
-        j.id === id ? { ...j, ...patch, updated_at: nowIso() } : j
+        j.id === id
+          ? {
+              ...j,
+              ...patch,
+              is_edited_by_me:
+                patch.deleted_at !== undefined ? j.is_edited_by_me : true,
+              is_new_from_sheet:
+                patch.deleted_at !== undefined ? j.is_new_from_sheet : false,
+              updated_at: nowIso(),
+            }
+          : j
       ),
     }));
   const softDeleteJd = (id: string) => updateJd(id, { deleted_at: nowIso() });
@@ -361,6 +650,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   ) => {
     const item: CvFolder = {
       id: makeId("folder"),
+      workspace_id: getDefaultWorkspaceIdForNewItem(),
       jd_id,
       name,
       color,
@@ -385,6 +675,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const addEvent: WorkspaceContextValue["addEvent"] = (input) => {
     const item: InterviewEvent = {
       ...input,
+      workspace_id: input.workspace_id || getDefaultWorkspaceIdForNewItem(),
       id: makeId("evt"),
       created_at: nowIso(),
     };
@@ -402,8 +693,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   // CV actions
   const addCv: WorkspaceContextValue["addCv"] = (input) => {
     const nextNum = state.cvs.length + 1;
+    const parentJd = state.jds.find((j) => j.id === input.jd_id);
     const item: CvEvaluation = {
       ...input,
+      workspace_id:
+        input.workspace_id ||
+        parentJd?.workspace_id ||
+        getDefaultWorkspaceIdForNewItem(),
       applicant_code:
         input.applicant_code || `UV-${String(nextNum).padStart(3, "0")}`,
       id: makeId("cv"),
@@ -465,8 +761,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   // Post actions
   const addPost: WorkspaceContextValue["addPost"] = (input) => {
+    const parentJd = state.jds.find((j) => j.id === input.jd_id);
     const item: SocialPost = {
       ...input,
+      workspace_id:
+        input.workspace_id ||
+        parentJd?.workspace_id ||
+        getDefaultWorkspaceIdForNewItem(),
       id: makeId("post"),
       deleted_at: null,
       created_at: nowIso(),
@@ -532,18 +833,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       if (!Array.isArray(d.jds) || !Array.isArray(d.cvs)) {
         return { ok: false, error: "File JSON không đúng định dạng sao lưu RecruitApp." };
       }
-      setState({
-        jds: d.jds ?? SEED_JDS,
-        folders: d.folders ?? SEED_FOLDERS,
-        cvs: d.cvs ?? SEED_CVS,
-        posts: d.posts ?? SEED_POSTS,
-        replies: d.replies ?? SEED_REPLIES,
-        events: d.events ?? SEED_EVENTS,
-        domains: d.domains ?? DEFAULT_DOMAINS,
-        industries: d.industries ?? DEFAULT_INDUSTRIES,
-        sources: d.sources ?? DEFAULT_SOURCES,
-        recruiterProfile: d.recruiterProfile ?? DEFAULT_RECRUITER_PROFILE,
-      });
+      setState(normalizeState(d));
       return { ok: true };
     } catch {
       return { ok: false, error: "Không thể đọc file JSON. Vui lòng kiểm tra lại file sao lưu." };
@@ -560,6 +850,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         darkMode,
         toggleDarkMode,
         signOut,
+        activeWorkspaceId,
+        setActiveWorkspaceId,
+        activeWorkspaceLabel,
+        activeProfile,
+        addWorkspace,
+        updateWorkspace,
+        deleteWorkspace,
+        matchesActiveWorkspace,
+        getDefaultWorkspaceIdForNewItem,
+        sheetSyncing,
+        syncNotice,
+        syncWorkspaceSheet,
+        syncAllSheets,
         updateRecruiterProfile,
         addDomain,
         addIndustry,

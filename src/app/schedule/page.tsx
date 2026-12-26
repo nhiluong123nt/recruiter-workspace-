@@ -29,9 +29,28 @@ const ONLINE_PLATFORM_LABEL: Record<OnlinePlatform, string> = {
 };
 
 export default function SchedulePage() {
-  const { events, cvs, jds, addEvent, updateEvent, deleteEvent } = useWorkspace();
-  const activeCvs = useMemo(() => cvs.filter((c) => !c.deleted_at), [cvs]);
-  const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
+  const {
+    events,
+    cvs,
+    jds,
+    matchesActiveWorkspace,
+    activeWorkspaceLabel,
+    addEvent,
+    updateEvent,
+    deleteEvent,
+  } = useWorkspace();
+  const activeCvs = useMemo(
+    () => cvs.filter((c) => !c.deleted_at && matchesActiveWorkspace(c.workspace_id)),
+    [cvs, matchesActiveWorkspace]
+  );
+  const activeJds = useMemo(
+    () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
+    [jds, matchesActiveWorkspace]
+  );
+  const scopedEvents = useMemo(
+    () => events.filter((e) => matchesActiveWorkspace(e.workspace_id)),
+    [events, matchesActiveWorkspace]
+  );
 
   const [selectedDate, setSelectedDate] = useState(
     new Date().toISOString().slice(0, 10)
@@ -54,12 +73,12 @@ export default function SchedulePage() {
   const [notes, setNotes] = useState("");
 
   const visibleEvents = useMemo(() => {
-    return events
+    return scopedEvents
       .filter((e) => (filterMode === "all" ? true : e.date === selectedDate))
       .sort((a, b) =>
         `${a.date} ${a.start_time}`.localeCompare(`${b.date} ${b.start_time}`)
       );
-  }, [events, filterMode, selectedDate]);
+  }, [scopedEvents, filterMode, selectedDate]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,8 +118,11 @@ export default function SchedulePage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#111111] dark:text-zinc-100">
-            Lịch Phỏng vấn & Thời gian
+          <h1 className="text-2xl font-bold text-[#111111] dark:text-zinc-100 flex flex-wrap items-center gap-2">
+            <span>Lịch Phỏng vấn & Thời gian</span>
+            <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#ECEBFF] text-[#5B5CE6]">
+              {activeWorkspaceLabel}
+            </span>
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400">
             Đặt lịch phỏng vấn Online (Google Meet / Zoom / Teams / Zalo + Link) hoặc Offline (địa chỉ trực tiếp) & theo dõi hạn tuyển JD.

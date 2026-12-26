@@ -16,3 +16,4 @@ Công cụ quản lý tuyển dụng cá nhân tích hợp AI (vận hành miễ
 - **Tầng Implementation (Đặc tả & Luồng kỹ thuật theo Release):**
   - [Release 1 PRD — MVP Core (Kho JD + AI Viết bài + AI Chấm CV)](./docs/implementation/release-1/prd.md)
   - [Release 1 Technical Design — Bản đồ màn hình, Luồng Sequence & Cấu trúc thư mục](./docs/implementation/release-1/technical-design.md)
+  - [Release 2 (v2) PRD — Multi-Workspace (Công ty vs CTV) & Live Google Sheet Sync](./docs/implementation/release-2/prd.md)

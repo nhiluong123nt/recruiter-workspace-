@@ -55,6 +55,18 @@ export type MeetingType = "google_meet" | "zoom" | "onsite" | "phone";
 export type EventTone = "lilac" | "peach" | "mint" | "periwinkle";
 export type EventStatus = "scheduled" | "done" | "cancelled";
 
+export type WorkspaceKind = "company" | "ctv";
+
+export interface WorkspaceEntity {
+  id: string;
+  name: string;
+  kind: WorkspaceKind;
+  sheet_url: string | null;
+  auto_blind: boolean;
+  last_synced_at: string | null;
+  profile?: RecruiterProfile;
+}
+
 export interface RecruiterProfile {
   recruiter_name: string;
   apply_email: string;
@@ -66,6 +78,7 @@ export interface RecruiterProfile {
 
 export interface JobDescription {
   id: string;
+  workspace_id?: string;
   title: string;
   source_type: JdSourceType;
   source_name: string;
@@ -85,6 +98,10 @@ export interface JobDescription {
   deadline?: string | null;
   status: JdStatus;
   content_markdown: string;
+  sheet_row_key?: string | null;
+  sheet_raw_content?: string | null;
+  is_edited_by_me?: boolean;
+  is_new_from_sheet?: boolean;
   google_doc_url: string | null;
   last_synced_at: string | null;
   deleted_at: string | null;
@@ -94,6 +111,7 @@ export interface JobDescription {
 
 export interface InterviewEvent {
   id: string;
+  workspace_id?: string;
   cv_id: string | null;
   jd_id: string | null;
   title: string;
@@ -114,6 +132,7 @@ export interface InterviewEvent {
 
 export interface CvFolder {
   id: string;
+  workspace_id?: string;
   jd_id: string | null;
   name: string;
   color: string;
@@ -123,6 +142,7 @@ export interface CvFolder {
 
 export interface CvEvaluation {
   id: string;
+  workspace_id?: string;
   applicant_code?: string;
   jd_id: string;
   folder_id: string | null;
@@ -161,6 +181,7 @@ export interface CvEvaluation {
 
 export interface SocialPost {
   id: string;
+  workspace_id?: string;
   jd_id: string | null;
   title: string;
   platform: SocialPlatform;

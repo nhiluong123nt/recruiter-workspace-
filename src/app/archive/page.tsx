@@ -12,16 +12,29 @@ import { buildCvsCsv } from "@/lib/csv-export";
 import { useWorkspace } from "@/lib/store";
 
 export default function ArchivePage() {
-  const { cvs, jds, folders, unarchiveCv, softDeleteCv } = useWorkspace();
+  const {
+    cvs,
+    jds,
+    folders,
+    matchesActiveWorkspace,
+    unarchiveCv,
+    softDeleteCv,
+  } = useWorkspace();
   const [search, setSearch] = useState("");
   const [yearFilter, setYearFilter] = useState<string>("all");
   const [verdictFilter, setVerdictFilter] = useState<string>("all");
   const [jdFilter, setJdFilter] = useState<string>("all");
 
-  const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
+  const activeJds = useMemo(
+    () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
+    [jds, matchesActiveWorkspace]
+  );
   const activeFolders = useMemo(
-    () => folders.filter((f) => !f.deleted_at),
-    [folders]
+    () =>
+      folders.filter(
+        (f) => !f.deleted_at && matchesActiveWorkspace(f.workspace_id)
+      ),
+    [folders, matchesActiveWorkspace]
   );
   const jdMap = useMemo(
     () => new Map(jds.map((j) => [j.id, j])),
@@ -29,8 +42,14 @@ export default function ArchivePage() {
   );
 
   const archivedCvs = useMemo(
-    () => cvs.filter((c) => !c.deleted_at && Boolean(c.archived_at)),
-    [cvs]
+    () =>
+      cvs.filter(
+        (c) =>
+          !c.deleted_at &&
+          Boolean(c.archived_at) &&
+          matchesActiveWorkspace(c.workspace_id)
+      ),
+    [cvs, matchesActiveWorkspace]
   );
 
   const availableYears = useMemo(() => {

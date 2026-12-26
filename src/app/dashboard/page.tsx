@@ -22,13 +22,30 @@ const TONE_STYLES: Record<EventTone, string> = {
 };
 
 export default function DashboardPage() {
-  const { jds, cvs, events } = useWorkspace();
+  const { jds, cvs, events, matchesActiveWorkspace, activeWorkspaceLabel } =
+    useWorkspace();
   const [applicantTab, setApplicantTab] = useState<
     "all" | "pass" | "interview" | "talent_pool"
   >("all");
 
-  const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
-  const activeCvs = useMemo(() => cvs.filter((c) => !c.deleted_at), [cvs]);
+  const activeJds = useMemo(
+    () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
+    [jds, matchesActiveWorkspace]
+  );
+  const activeCvs = useMemo(
+    () =>
+      cvs.filter(
+        (c) =>
+          !c.deleted_at &&
+          !c.archived_at &&
+          matchesActiveWorkspace(c.workspace_id)
+      ),
+    [cvs, matchesActiveWorkspace]
+  );
+  const scopedEvents = useMemo(
+    () => events.filter((e) => matchesActiveWorkspace(e.workspace_id)),
+    [events, matchesActiveWorkspace]
+  );
   const jdMap = useMemo(
     () => new Map(activeJds.map((j) => [j.id, j])),
     [activeJds]
@@ -37,14 +54,14 @@ export default function DashboardPage() {
   const todayStr = new Date().toISOString().slice(0, 10);
   const todayEvents = useMemo(
     () =>
-      events
+      scopedEvents
         .filter((e) => e.date === todayStr && e.status !== "cancelled")
         .sort((a, b) => a.start_time.localeCompare(b.start_time)),
-    [events, todayStr]
+    [scopedEvents, todayStr]
   );
 
   const displayEvents =
-    todayEvents.length > 0 ? todayEvents : events.slice(0, 3);
+    todayEvents.length > 0 ? todayEvents : scopedEvents.slice(0, 3);
 
   const filteredApplicants = useMemo(() => {
     if (applicantTab === "pass")
@@ -165,8 +182,11 @@ export default function DashboardPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#111111] dark:text-zinc-100">
-            Dashboard Tuyển dụng
+          <h1 className="text-2xl font-bold text-[#111111] dark:text-zinc-100 flex flex-wrap items-center gap-2">
+            <span>Dashboard Tuyển dụng</span>
+            <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#ECEBFF] text-[#5B5CE6]">
+              {activeWorkspaceLabel}
+            </span>
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
             Hôm nay, {new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}

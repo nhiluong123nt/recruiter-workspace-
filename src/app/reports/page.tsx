@@ -6,31 +6,39 @@ import { buildCvsCsv } from "@/lib/csv-export";
 import { useWorkspace } from "@/lib/store";
 
 export default function ReportsPage() {
-  const { jds, cvs, folders } = useWorkspace();
+  const { jds, cvs, folders, matchesActiveWorkspace, activeWorkspaceLabel } =
+    useWorkspace();
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [selectedMonth, setSelectedMonth] = useState<number>(0); // 0 = Tất cả tháng, 1..12 = Tháng 1..12
 
-  const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
+  const activeJds = useMemo(
+    () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
+    [jds, matchesActiveWorkspace]
+  );
   const activeFolders = useMemo(
-    () => folders.filter((f) => !f.deleted_at),
-    [folders]
+    () =>
+      folders.filter(
+        (f) => !f.deleted_at && matchesActiveWorkspace(f.workspace_id)
+      ),
+    [folders, matchesActiveWorkspace]
   );
   const jdMap = useMemo(
     () => new Map(activeJds.map((j) => [j.id, j])),
     [activeJds]
   );
 
-  // Filter CVs by Year + Month (1..12)
+  // Filter CVs by Workspace + Year + Month (1..12)
   const scopedCvs = useMemo(() => {
     return cvs.filter((c) => {
       if (c.deleted_at) return false;
+      if (!matchesActiveWorkspace(c.workspace_id)) return false;
       const dt = new Date(c.created_at);
       if (dt.getFullYear() !== selectedYear) return false;
       if (selectedMonth !== 0 && dt.getMonth() + 1 !== selectedMonth) return false;
       return true;
     });
-  }, [cvs, selectedYear, selectedMonth]);
+  }, [cvs, selectedYear, selectedMonth, matchesActiveWorkspace]);
 
   // Comprehensive Recruitment Ratios
   const stats = useMemo(() => {
@@ -91,11 +99,12 @@ export default function ReportsPage() {
     };
   }, [scopedCvs]);
 
-  // Probation remaining days calculator
+  // Probation remaining days calculator (isolated by Workspace)
   const probationList = useMemo(() => {
     const allProbation = cvs.filter(
       (c) =>
         !c.deleted_at &&
+        matchesActiveWorkspace(c.workspace_id) &&
         (c.stage === "probation" ||
           c.stage === "hired" ||
           (c.probation_status && c.probation_status !== "none"))
@@ -157,8 +166,11 @@ export default function ReportsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#111111] dark:text-zinc-100">
-            Báo cáo & Thống kê Tuyển dụng
+          <h1 className="text-2xl font-bold text-[#111111] dark:text-zinc-100 flex flex-wrap items-center gap-2">
+            <span>Báo cáo & Thống kê Tuyển dụng</span>
+            <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#ECEBFF] text-[#5B5CE6]">
+              {activeWorkspaceLabel}
+            </span>
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400">
             Theo dõi tỷ lệ Đạt/Fail CV, Đi PV/Không đi PV, Gửi Offer/Từ chối/Nhận việc & Tiến độ Thử việc theo từng tháng.

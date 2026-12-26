@@ -20,18 +20,28 @@ import {
   Menu,
   MessageSquareText,
   Moon,
+  RefreshCw,
   Search,
+  Settings2,
   Share2,
   Sun,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
+import { WorkspaceManagerModal } from "@/components/WorkspaceManagerModal";
 import { useWorkspace } from "@/lib/store";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const {
+    workspaces,
+    activeWorkspaceId,
+    setActiveWorkspaceId,
+    matchesActiveWorkspace,
+    sheetSyncing,
+    syncNotice,
+    syncAllSheets,
     jds,
     cvs,
     events,
@@ -45,6 +55,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useWorkspace();
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showWsModal, setShowWsModal] = useState(false);
 
   if (pathname === "/login") {
     return (
@@ -55,7 +66,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const urgentJdIds = new Set(
-    jds.filter((x) => !x.deleted_at && x.status === "urgent").map((x) => x.id)
+    jds
+      .filter(
+        (x) =>
+          !x.deleted_at &&
+          x.status === "urgent" &&
+          matchesActiveWorkspace(x.workspace_id)
+      )
+      .map((x) => x.id)
   );
   const urgentJdsCount = urgentJdIds.size;
   const urgentCvsCount = cvs.filter(
@@ -63,11 +81,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       !c.deleted_at &&
       !c.archived_at &&
       c.stage === "new" &&
+      matchesActiveWorkspace(c.workspace_id) &&
       urgentJdIds.has(c.jd_id)
   ).length;
   const todayStr = new Date().toISOString().slice(0, 10);
   const todayEvents = events.filter(
-    (e) => e.date === todayStr && e.status === "scheduled"
+    (e) =>
+      e.date === todayStr &&
+      e.status === "scheduled" &&
+      matchesActiveWorkspace(e.workspace_id)
   ).length;
 
   const navItems: {
@@ -143,6 +165,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <X className="w-5 h-5" />
           </button>
+        )}
+      </div>
+
+      {/* Workspace Switcher (v2: Công ty tôi vs CTV A / B) */}
+      <div className="px-3 pb-2 space-y-1.5">
+        <select
+          value={activeWorkspaceId}
+          onChange={(e) => setActiveWorkspaceId(e.target.value)}
+          className="w-full px-3 py-2 rounded-xl text-xs font-semibold bg-[#ECEBFF]/80 dark:bg-[#6C63FF]/20 text-[#111111] dark:text-zinc-100 border border-[#D8D6FF] dark:border-[#6C63FF]/40 cursor-pointer"
+          title="Chuyển không gian làm việc (tách biệt hoàn toàn JD, CV, Lịch & Báo cáo)"
+        >
+          <option value="ws-company">🏢 Công ty tôi (Nội bộ)</option>
+          <option value="ctv_all">🤝 Tất cả đối tác CTV</option>
+          {workspaces
+            .filter((w) => w.kind === "ctv")
+            .map((w) => (
+              <option key={w.id} value={w.id}>
+                &nbsp;&nbsp;↳ {w.name}
+              </option>
+            ))}
+          <option value="all">🌐 Tổng hợp (Công ty + CTV)</option>
+        </select>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={sheetSyncing}
+            onClick={() => syncAllSheets()}
+            className="flex items-center justify-center gap-1 py-1.5 rounded-full text-[11px] font-medium bg-[#F7F8FA] dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 hover:border-slate-300 cursor-pointer disabled:opacity-50"
+            title="Kéo JD mới & trạng thái từ Google Sheet"
+          >
+            <RefreshCw className={`w-3 h-3 text-emerald-600 ${sheetSyncing ? "animate-spin" : ""}`} />
+            Đồng bộ Sheet
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowWsModal(true)}
+            className="flex items-center justify-center gap-1 py-1.5 rounded-full text-[11px] font-medium bg-[#F7F8FA] dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 hover:border-slate-300 cursor-pointer"
+            title="Gắn link Google Sheet & thêm đối tác CTV"
+          >
+            <Settings2 className="w-3 h-3 text-[#5B5CE6]" />
+            Nguồn & Sheet
+          </button>
+        </div>
+        {syncNotice && (
+          <div className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[10px] leading-snug">
+            {syncNotice}
+          </div>
         )}
       </div>
 
@@ -387,6 +457,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </div>
       </nav>
+
+      {showWsModal && (
+        <WorkspaceManagerModal onClose={() => setShowWsModal(false)} />
+      )}
     </div>
   );
 }

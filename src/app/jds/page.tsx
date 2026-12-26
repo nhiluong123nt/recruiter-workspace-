@@ -61,7 +61,9 @@ export default function JdsPage() {
     domains,
     industries,
     sources,
-    recruiterProfile,
+    activeProfile: recruiterProfile,
+    activeWorkspaceLabel,
+    matchesActiveWorkspace,
     updateRecruiterProfile,
     addDomain,
     addIndustry,
@@ -71,7 +73,10 @@ export default function JdsPage() {
     softDeleteJd,
   } = useWorkspace();
 
-  const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
+  const activeJds = useMemo(
+    () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
+    [jds, matchesActiveWorkspace]
+  );
 
   // Core filters + dynamic "+ Thêm lọc"
   const [search, setSearch] = useState("");
@@ -365,8 +370,11 @@ export default function JdsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-            Kho JD (Kiểu Google Docs)
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-2">
+            <span>Kho JD (Kiểu Google Docs)</span>
+            <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#ECEBFF] text-[#5B5CE6]">
+              {activeWorkspaceLabel}
+            </span>
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400">
             Chọn & gõ gợi ý Lĩnh vực / Ngành / Nguồn (tự bổ sung mới), bộ lọc đa chiều linh hoạt và bảo vệ Blind JD.
@@ -573,11 +581,23 @@ export default function JdsPage() {
                     <div className="font-semibold text-sm text-slate-900 dark:text-zinc-100">
                       {jd.title}
                     </div>
-                    {jd.is_blind && (
-                      <span className="shrink-0 inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
-                        <EyeOff className="w-3 h-3" /> Ẩn danh
-                      </span>
-                    )}
+                    <div className="flex flex-wrap gap-1 justify-end">
+                      {jd.is_new_from_sheet && (
+                        <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">
+                          Mới từ Sheet
+                        </span>
+                      )}
+                      {jd.is_edited_by_me && jd.sheet_row_key && (
+                        <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-semibold">
+                          Bản đã sửa
+                        </span>
+                      )}
+                      {jd.is_blind && (
+                        <span className="shrink-0 inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
+                          <EyeOff className="w-3 h-3" /> Ẩn danh
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
                     <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
@@ -945,6 +965,17 @@ export default function JdsPage() {
                 className="w-full px-3 py-1.5 text-xs rounded-lg border border-purple-200 dark:border-purple-800 bg-white dark:bg-zinc-900"
               />
             </div>
+          )}
+
+          {!isCreating && selectedJd?.sheet_raw_content && (
+            <details className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs">
+              <summary className="font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer">
+                Xem bản gốc từ Google Sheet (Chỉ để đối chiếu — bản JD bạn sửa bên dưới luôn được bảo vệ, không bị ghi đè khi đồng bộ)
+              </summary>
+              <pre className="mt-2 whitespace-pre-wrap font-sans text-slate-500 dark:text-zinc-400">
+                {selectedJd.sheet_raw_content}
+              </pre>
+            </details>
           )}
 
           <div>

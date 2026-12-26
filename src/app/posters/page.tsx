@@ -124,8 +124,11 @@ function drawRoundedRect(
 }
 
 export default function PostersPage() {
-  const { jds } = useWorkspace();
-  const activeJds = useMemo(() => jds.filter((j) => !j.deleted_at), [jds]);
+  const { jds, matchesActiveWorkspace } = useWorkspace();
+  const activeJds = useMemo(
+    () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
+    [jds, matchesActiveWorkspace]
+  );
 
   const [selectedJdId, setSelectedJdId] = useState(activeJds[0]?.id ?? "");
   const [templateKey, setTemplateKey] =

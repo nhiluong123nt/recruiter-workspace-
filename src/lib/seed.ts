@@ -6,7 +6,35 @@ import type {
   RecruiterProfile,
   ReplyTemplate,
   SocialPost,
+  WorkspaceEntity,
 } from "@/lib/types";
+
+export const DEFAULT_WORKSPACES: WorkspaceEntity[] = [
+  {
+    id: "ws-company",
+    name: "Công ty tôi",
+    kind: "company",
+    sheet_url: null,
+    auto_blind: false,
+    last_synced_at: null,
+  },
+  {
+    id: "ws-ctv-a",
+    name: "CTV Công ty A",
+    kind: "ctv",
+    sheet_url: null,
+    auto_blind: true,
+    last_synced_at: null,
+  },
+  {
+    id: "ws-ctv-b",
+    name: "CTV Công ty B",
+    kind: "ctv",
+    sheet_url: null,
+    auto_blind: true,
+    last_synced_at: null,
+  },
+];
 
 export const DEFAULT_RECRUITER_PROFILE: RecruiterProfile = {
   recruiter_name: "Bộ phận Tuyển dụng",
@@ -58,6 +86,7 @@ export const DEFAULT_SOURCES: string[] = [
 export const SEED_JDS: JobDescription[] = [
   {
     id: "jd-demo-1",
+    workspace_id: "ws-company",
     title: "Senior Fullstack Engineer (Next.js / Node.js)",
     source_type: "internal",
     source_name: "Công ty nội bộ",
@@ -83,6 +112,7 @@ export const SEED_JDS: JobDescription[] = [
   },
   {
     id: "jd-demo-2",
+    workspace_id: "ws-ctv-a",
     title: "Trưởng nhóm Kinh doanh B2B (Enterprise Sales)",
     source_type: "external",
     source_name: "Google Sheet nguồn ngoài",
@@ -138,6 +168,7 @@ export const SEED_FOLDERS: CvFolder[] = [
 export const SEED_CVS: CvEvaluation[] = [
   {
     id: "cv-demo-1",
+    workspace_id: "ws-company",
     applicant_code: "UV-001",
     jd_id: "jd-demo-1",
     folder_id: "folder-pass",
@@ -180,6 +211,7 @@ export const SEED_CVS: CvEvaluation[] = [
   },
   {
     id: "cv-demo-2",
+    workspace_id: "ws-ctv-a",
     applicant_code: "UV-002",
     jd_id: "jd-demo-2",
     folder_id: "folder-fail",
