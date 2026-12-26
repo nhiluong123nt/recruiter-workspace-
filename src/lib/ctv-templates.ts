@@ -152,6 +152,113 @@ Trân trọng.`,
   },
 ];
 
+/**
+ * Tự động chuyển các dòng mẫu trống copy/nhập từ Excel CTV
+ * (VD: "- Tên ứng viên + % :", "- Mail :", "- Số đt :", "LỊCH PHỎNG VẤN - TÊN UV", "Thân gửi ...")
+ * thành biến {{...}} để hệ thống tự động điền 100% thông tin ứng viên khi gửi!
+ */
+export function tokenizeRawCtvTemplate(raw: string): string {
+  const lines = raw.split(/\r?\n/);
+  const mapped = lines.map((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return line;
+    const lower = trimmed.toLowerCase();
+
+    // Header / greeting patterns
+    if (/^lịch phỏng vấn\s*-\s*tên\s*uv/i.test(trimmed)) {
+      return "LỊCH PHỎNG VẤN - {{ten_ung_vien}}";
+    }
+    if (/^thư mời phỏng vấn vị trí\s*\.+/i.test(trimmed)) {
+      return "THƯ MỜI PHỎNG VẤN VỊ TRÍ {{vi_tri}}";
+    }
+    if (/^thân gửi\s*\.+/i.test(trimmed)) {
+      return "Thân gửi {{ten_ung_vien}},";
+    }
+    if (/vị trí\s*\.+\s*tại\s*\.+/i.test(trimmed)) {
+      return trimmed.replace(
+        /vị trí\s*\.+\s*tại\s*\.+/i,
+        "vị trí {{vi_tri}} tại {{ten_cong_ty}}"
+      );
+    }
+    if (trimmed.includes("[Tên vị trí]")) {
+      return trimmed
+        .replace(/\[Tên vị trí\]/gi, "{{vi_tri}}")
+        .replace(/tại công ty\.+/i, "tại {{ten_cong_ty}}");
+    }
+
+    // Label: blank (or "...") patterns
+    const colonIdx = line.indexOf(":");
+    if (colonIdx !== -1) {
+      const labelPart = line.slice(0, colonIdx).trim();
+      const valPart = line.slice(colonIdx + 1).trim();
+      const labelLower = labelPart.toLowerCase();
+      const isBlankOrDots =
+        valPart === "" ||
+        /^[.\s/hngày0-9]+$/i.test(valPart) && valPart.includes("...");
+
+      if (isBlankOrDots || lower.includes("điểm mạnh uv")) {
+        if (labelLower.includes("tên ứng viên") && labelLower.includes("%")) {
+          return `${labelPart}: {{ten_ung_vien}} ({{diem_phu_hop}})`;
+        }
+        if (labelLower.includes("tên ứng viên") || labelLower.includes("họ tên")) {
+          return `${labelPart}: {{ten_ung_vien}}`;
+        }
+        if (labelLower.includes("mail")) {
+          return `${labelPart}: {{email}}`;
+        }
+        if (labelLower.includes("số đt") || labelLower.includes("sđt") || labelLower.includes("điện thoại")) {
+          return `${labelPart}: {{sdt}}`;
+        }
+        if (labelLower.includes("năm sinh")) {
+          return `${labelPart}: {{nam_sinh}}`;
+        }
+        if (labelLower.includes("mức lương") || labelLower.includes("lương mong muốn")) {
+          return `${labelPart}: {{muc_luong}}`;
+        }
+        if (labelLower.includes("kinh nghiệm")) {
+          return `${labelPart}: {{kinh_nghiem}}`;
+        }
+        if (labelLower.includes("thời gian nhận việc")) {
+          return `${labelPart}: {{thoi_gian_nhan_viec}}`;
+        }
+        if (labelLower.includes("nơi ở") || labelLower.includes("quê quán")) {
+          return `${labelPart}: {{noi_o}}`;
+        }
+        if (labelLower.includes("vị trí") && labelLower.includes("công ty")) {
+          return `${labelPart}: {{vi_tri}} - {{ten_cong_ty}}`;
+        }
+        if (labelLower.includes("tên đơn vị") || labelLower.includes("tên công ty")) {
+          return `${labelPart}: {{ten_cong_ty}}`;
+        }
+        if (labelLower.includes("vị trí")) {
+          return `${labelPart}: {{vi_tri}}`;
+        }
+        if (labelLower.includes("thời gian") || labelLower.includes("ngày giờ")) {
+          return `${labelPart}: {{ngay_pv}}`;
+        }
+        if (labelLower.includes("địa điểm")) {
+          return `${labelPart}: {{dia_diem}}`;
+        }
+        if (labelLower.includes("liên hệ")) {
+          return `${labelPart}: {{lien_he}}`;
+        }
+        if (labelLower.includes("điểm mạnh")) {
+          return `- Điểm mạnh UV: {{diem_manh}}`;
+        }
+      }
+    }
+
+    // Handle "- Điểm mạnh UV (2-3 dòng...)" without colon
+    if (lower.includes("điểm mạnh uv")) {
+      return "- Điểm mạnh UV: {{diem_manh}}";
+    }
+
+    return line;
+  });
+
+  return mapped.join("\n");
+}
+
 export function fillCtvTemplate(
   body: string,
   ctx: {
@@ -198,7 +305,7 @@ export function fillCtvTemplate(
       custom?.lien_he?.trim() || workspace?.admin_contact || "[Người liên hệ]",
   };
 
-  let out = body;
+  let out = tokenizeRawCtvTemplate(body);
   for (const [token, value] of Object.entries(map)) {
     out = out.split(token).join(value);
   }

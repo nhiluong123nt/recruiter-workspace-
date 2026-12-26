@@ -414,7 +414,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const isCtvMode =
     activeWorkspaceId === "ctv_all" || activeWorkspaceObj?.kind === "ctv";
-  const activeProfile = isCtvMode ? state.ctvProfile : state.recruiterProfile;
+  const baseProfile = isCtvMode ? state.ctvProfile : state.recruiterProfile;
+  const activeProfile: RecruiterProfile = activeWorkspaceObj?.profile
+    ? { ...baseProfile, ...activeWorkspaceObj.profile }
+    : baseProfile;
 
   const addWorkspace = (
     name: string,
@@ -697,16 +700,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       workspaces: s.workspaces.map((w) => {
         if (w.id !== workspaceId) return w;
         const existing = w.submission_templates ?? [];
-        const existingNames = new Set(
-          existing.map((t) => t.name.trim().toLowerCase())
-        );
         const nextTemplates = [...existing];
         for (const tpl of payload.templates ?? []) {
           const key = tpl.name.trim().toLowerCase();
-          if (existingNames.has(key)) continue;
-          existingNames.add(key);
-          nextTemplates.push({ ...tpl, id: makeId("tpl") });
-          addedTemplates += 1;
+          const idx = nextTemplates.findIndex(
+            (t) => t.name.trim().toLowerCase() === key
+          );
+          if (idx >= 0) {
+            // Cập nhật lại mẫu cũ bằng mẫu mới nhất từ file Excel (đã gắn biến tự điền)
+            nextTemplates[idx] = { ...nextTemplates[idx], ...tpl };
+          } else {
+            nextTemplates.push({ ...tpl, id: makeId("tpl") });
+            addedTemplates += 1;
+          }
         }
         return {
           ...w,
@@ -729,11 +735,29 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const nowIso = () => new Date().toISOString();
 
   const updateRecruiterProfile = (patch: Partial<RecruiterProfile>) =>
-    setState((s) =>
-      isCtvMode
+    setState((s) => {
+      // Nếu đang đứng ở 1 workspace cụ thể (Team Ly, Trường Minh, Công ty tôi...), lưu riêng cho bên đó!
+      if (activeWorkspaceId !== "all" && activeWorkspaceId !== "ctv_all") {
+        const wsExists = s.workspaces.some((w) => w.id === activeWorkspaceId);
+        if (wsExists) {
+          return {
+            ...s,
+            workspaces: s.workspaces.map((w) => {
+              if (w.id !== activeWorkspaceId) return w;
+              const fallback =
+                w.kind === "ctv" ? s.ctvProfile : s.recruiterProfile;
+              return {
+                ...w,
+                profile: { ...fallback, ...(w.profile ?? {}), ...patch },
+              };
+            }),
+          };
+        }
+      }
+      return isCtvMode
         ? { ...s, ctvProfile: { ...s.ctvProfile, ...patch } }
-        : { ...s, recruiterProfile: { ...s.recruiterProfile, ...patch } }
-    );
+        : { ...s, recruiterProfile: { ...s.recruiterProfile, ...patch } };
+    });
 
   // Taxonomy helpers
   const addDomain = (name: string) => {

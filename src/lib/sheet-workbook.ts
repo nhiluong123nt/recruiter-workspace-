@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { tokenizeRawCtvTemplate } from "@/lib/ctv-templates";
 import type {
   CtvSubmissionTemplate,
   JdStatus,
@@ -199,17 +200,21 @@ function extractTemplatesFromGuide(
       // Pattern 1: ViettrustHR-style template row ("THÔNG TIN GỬI CV" with job code header row above)
       if (lower.includes("thông tin gửi cv")) {
         const prevRow = rows[r - 1] ?? [];
+        const prevRow2 = rows[r - 2] ?? [];
         for (let k = c + 1; k < row.length; k++) {
           const bodyCell = (row[k] ?? "").trim();
           if (bodyCell.length < 25) continue;
-          const tag = (prevRow[k] ?? "").trim() || `Mẫu #${k}`;
+          const tag =
+            (prevRow[k] ?? "").trim() ||
+            (prevRow2[k] ?? "").trim() ||
+            `Mẫu #${k}`;
           const isInterview = norm(bodyCell).includes("lịch phỏng vấn");
           addTemplate({
             name: isInterview ? `Lịch PV Zalo (${tag})` : `Gửi CV (${tag})`,
             kind: isInterview ? "interview_zalo" : "submit_cv",
             job_code_tag: tag.slice(0, 30),
             channel: isInterview ? "Zalo Ứng viên" : defaultChannel,
-            body: bodyCell,
+            body: tokenizeRawCtvTemplate(bodyCell),
           });
         }
       }
@@ -226,7 +231,7 @@ function extractTemplatesFromGuide(
           kind: "interview_email",
           job_code_tag: "Email PV",
           channel: ccHint.slice(0, 80),
-          body: cell,
+          body: tokenizeRawCtvTemplate(cell),
         });
       } else if (lower.startsWith("[thông báo kết quả ứng tuyển")) {
         addTemplate({
@@ -234,7 +239,7 @@ function extractTemplatesFromGuide(
           kind: "result_cv",
           job_code_tag: "KQ CV",
           channel: "Zalo / Email Ứng viên",
-          body: cell,
+          body: tokenizeRawCtvTemplate(cell),
         });
       } else if (lower.startsWith("[thông báo kết quả phỏng vấn")) {
         addTemplate({
@@ -242,7 +247,7 @@ function extractTemplatesFromGuide(
           kind: "result_interview",
           job_code_tag: "KQ PV",
           channel: "Zalo / Email Ứng viên",
-          body: cell,
+          body: tokenizeRawCtvTemplate(cell),
         });
       } else if (
         lower.includes("lịch phỏng vấn") &&
@@ -254,7 +259,7 @@ function extractTemplatesFromGuide(
           kind: "interview_zalo",
           job_code_tag: "Zalo PV",
           channel: "Zalo Ứng viên",
-          body: cell,
+          body: tokenizeRawCtvTemplate(cell),
         });
       }
 
@@ -265,13 +270,42 @@ function extractTemplatesFromGuide(
       ) {
         const answer = (row[c + 1] ?? "").trim();
         if (answer.length > 25) {
-          addTemplate({
-            name: "Thông tin cần gửi cho Admin CTV",
-            kind: "submit_cv",
-            job_code_tag: "Cần gửi",
-            channel: defaultChannel,
-            body: answer,
-          });
+          const ansLower = norm(answer);
+          if (ansLower.includes("phổ thông") && ansLower.includes("văn phòng")) {
+            addTemplate({
+              name: "Gửi UV Phổ thông (Theo yêu cầu bên này)",
+              kind: "submit_cv",
+              job_code_tag: "LĐPT",
+              channel: defaultChannel,
+              body: `THÔNG TIN ỨNG VIÊN PHỔ THÔNG
+- Vị trí: {{vi_tri}}
+- Họ tên: {{ten_ung_vien}}
+- Năm sinh: {{nam_sinh}}
+- Số điện thoại: {{sdt}}
+- Ngày giờ phỏng vấn: {{ngay_pv}}
+- Ghi chú: Đã nhắc UV mang CCCD / VNeID cấp 2 khi đi phỏng vấn`,
+            });
+            addTemplate({
+              name: "Gửi UV Văn phòng (Theo yêu cầu bên này)",
+              kind: "submit_cv",
+              job_code_tag: "Văn phòng",
+              channel: defaultChannel,
+              body: `THÔNG TIN ỨNG VIÊN VĂN PHÒNG (Đính kèm file CV)
+- Vị trí: {{vi_tri}}
+- Họ tên: {{ten_ung_vien}} ({{diem_phu_hop}})
+- Số điện thoại: {{sdt}}
+- Email: {{email}}
+- Ngày giờ phỏng vấn: {{ngay_pv}}`,
+            });
+          } else {
+            addTemplate({
+              name: "Thông tin cần gửi cho Admin CTV",
+              kind: "submit_cv",
+              job_code_tag: "Cần gửi",
+              channel: defaultChannel,
+              body: tokenizeRawCtvTemplate(answer),
+            });
+          }
         }
       }
     }
