@@ -49,6 +49,43 @@ function getPublicCompany(jd: JdExportInput, profile: RecruiterProfile): string 
   );
 }
 
+function toZaloDigits(phone?: string | null): string {
+  if (!phone) return "";
+  return phone.replace(/\D/g, "");
+}
+
+function buildApplyChannelsLines(
+  jd: JdExportInput,
+  profile: RecruiterProfile
+): string[] {
+  const email = profile.apply_email?.trim();
+  const zalo = profile.apply_phone_zalo?.trim();
+  const instruction = (
+    jd.apply_instruction?.trim() ||
+    profile.apply_instruction?.trim() ||
+    ""
+  ).trim();
+
+  const lines: string[] = [
+    "CÁCH THỨC ỨNG TUYỂN (GỬI EMAIL HOẶC ZALO):",
+    `• Phụ trách tuyển dụng: ${profile.recruiter_name}`,
+  ];
+
+  if (email) {
+    lines.push(`• Cách 1 — Gửi CV qua Email: ${email}`);
+  }
+  if (zalo) {
+    lines.push(`• Cách 2 — Gửi CV / Nhắn trực tiếp qua Zalo: ${zalo}`);
+  }
+  if (!email && !zalo) {
+    lines.push("• Liên hệ trực tiếp qua Email hoặc Zalo người gửi JD này.");
+  }
+  if (instruction) {
+    lines.push(`• Yêu cầu khi gửi hồ sơ: ${instruction}`);
+  }
+  return lines;
+}
+
 export function buildCleanJdText(
   jd: JdExportInput,
   profile: RecruiterProfile,
@@ -86,21 +123,7 @@ export function buildCleanJdText(
     benefits: jd.benefits?.trim()
       ? `ĐÃI NGỘ & PHÚC LỢI:\n${cleanTextForSocialCopy(jd.benefits)}`
       : null,
-    apply_info: [
-      "THÔNG TIN & YÊU CẦU ỨNG TUYỂN:",
-      `• Phụ trách tuyển dụng: ${profile.recruiter_name}`,
-      profile.apply_email ? `• Email nhận CV: ${profile.apply_email}` : null,
-      profile.apply_phone_zalo
-        ? `• SĐT / Zalo hỗ trợ: ${profile.apply_phone_zalo}`
-        : null,
-      jd.apply_instruction?.trim()
-        ? `• Yêu cầu nộp hồ sơ: ${jd.apply_instruction.trim()}`
-        : profile.apply_instruction
-        ? `• Yêu cầu nộp hồ sơ: ${profile.apply_instruction}`
-        : null,
-    ]
-      .filter(Boolean)
-      .join("\n"),
+    apply_info: buildApplyChannelsLines(jd, profile).join("\n"),
   };
 
   return order
@@ -116,21 +139,17 @@ export function buildShortJdAttachmentMessage(
 ): string {
   const companyLine = getPublicCompany(jd, profile);
   const hasLink = Boolean(jd.google_doc_url?.trim());
+  const applyLines = buildApplyChannelsLines(jd, profile);
   return [
     `Chào bạn, mình gửi bạn thông tin tuyển dụng vị trí ${jd.title || "đang mở"} (${companyLine}):`,
     jd.location ? `• Địa điểm: ${jd.location}` : null,
     jd.salary_range ? `• Thu nhập: ${jd.salary_range}` : null,
     jd.experience_level ? `• Yêu cầu kinh nghiệm: ${jd.experience_level}` : null,
     hasLink
-      ? `• Xem JD chi tiết tại đây: ${jd.google_doc_url!.trim()}`
+      ? `• Link JD chi tiết: ${jd.google_doc_url!.trim()}`
       : "• Chi tiết công việc & quyền lợi bạn xem trong file JD (PDF/Word) mình đính kèm bên dưới nhé.",
     "",
-    "Cách ứng tuyển:",
-    profile.apply_email ? `• Email: ${profile.apply_email}` : null,
-    profile.apply_phone_zalo ? `• Zalo / SĐT: ${profile.apply_phone_zalo}` : null,
-    jd.apply_instruction?.trim() || profile.apply_instruction
-      ? `• Yêu cầu: ${(jd.apply_instruction?.trim() || profile.apply_instruction).trim()}`
-      : null,
+    ...applyLines,
   ]
     .filter((x) => x !== null)
     .join("\n");
@@ -207,15 +226,27 @@ function buildCleanJdHtmlDocument(
     apply_info: `
       <section style="margin-top:20px;padding:14px 16px;background:#F5F5FF;border:1px solid #D8D6FF;border-radius:10px;">
         <h2 style="font-size:13px;color:#4338CA;margin:0 0 8px 0;text-transform:uppercase;">
-          THÔNG TIN & YÊU CẦU ỨNG TUYỂN
+          CÁCH THỨC ỨNG TUYỂN (GỬI EMAIL HOẶC ZALO)
         </h2>
-        <div style="font-size:13px;color:#1f2937;line-height:1.7;">
+        <div style="font-size:13px;color:#1f2937;line-height:1.75;">
           <div><strong>Phụ trách tuyển dụng:</strong> ${escapeHtml(profile.recruiter_name)}</div>
-          ${profile.apply_email ? `<div><strong>Email nhận CV:</strong> ${escapeHtml(profile.apply_email)}</div>` : ""}
-          ${profile.apply_phone_zalo ? `<div><strong>SĐT / Zalo:</strong> ${escapeHtml(profile.apply_phone_zalo)}</div>` : ""}
           ${
-            jd.apply_instruction?.trim() || profile.apply_instruction
-              ? `<div><strong>Yêu cầu nộp hồ sơ:</strong> ${escapeHtml((jd.apply_instruction?.trim() || profile.apply_instruction).trim())}</div>`
+            profile.apply_email?.trim()
+              ? `<div><strong>Cách 1 — Gửi CV qua Email:</strong> <a href="mailto:${escapeHtml(profile.apply_email.trim())}" style="color:#4338CA;text-decoration:underline;">${escapeHtml(profile.apply_email.trim())}</a></div>`
+              : ""
+          }
+          ${
+            profile.apply_phone_zalo?.trim()
+              ? `<div><strong>Cách 2 — Nhắn tin / Gửi CV qua Zalo:</strong> ${
+                  toZaloDigits(profile.apply_phone_zalo).length >= 9
+                    ? `<a href="https://zalo.me/${toZaloDigits(profile.apply_phone_zalo)}" style="color:#4338CA;text-decoration:underline;">${escapeHtml(profile.apply_phone_zalo.trim())}</a>`
+                    : escapeHtml(profile.apply_phone_zalo.trim())
+                }</div>`
+              : ""
+          }
+          ${
+            jd.apply_instruction?.trim() || profile.apply_instruction?.trim()
+              ? `<div><strong>Yêu cầu khi gửi hồ sơ:</strong> ${escapeHtml((jd.apply_instruction?.trim() || profile.apply_instruction).trim())}</div>`
               : ""
           }
         </div>
