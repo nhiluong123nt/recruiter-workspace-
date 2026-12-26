@@ -45,6 +45,8 @@ const EMPTY_JD: Omit<
   working_hours: "",
   benefits: "",
   apply_instruction: "",
+  headcount: 1,
+  deadline: "",
   status: "open",
   content_markdown: "",
   google_doc_url: "",
@@ -190,6 +192,8 @@ export default function JdsPage() {
       working_hours: jd.working_hours ?? recruiterProfile.default_working_hours,
       benefits: jd.benefits ?? recruiterProfile.default_benefits,
       apply_instruction: jd.apply_instruction ?? recruiterProfile.apply_instruction,
+      headcount: jd.headcount ?? 1,
+      deadline: jd.deadline ?? "",
       status: jd.status,
       content_markdown: jd.content_markdown,
       google_doc_url: jd.google_doc_url ?? "",
@@ -272,6 +276,8 @@ export default function JdsPage() {
       internal_notes: form.internal_notes?.trim() || null,
       public_company_alias: form.public_company_alias?.trim() || null,
       salary_range: form.salary_range?.trim() || null,
+      headcount: Number(form.headcount) || 1,
+      deadline: form.deadline?.trim() || null,
       google_doc_url: form.google_doc_url?.trim() || null,
     };
     if (isCreating || !selectedJd) {
@@ -841,6 +847,33 @@ export default function JdsPage() {
                 value={form.salary_range ?? ""}
                 onChange={(e) => setForm({ ...form, salary_range: e.target.value })}
                 placeholder="VD: 25 - 40 triệu / Thỏa thuận"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                Số lượng cần tuyển
+              </label>
+              <input
+                type="number"
+                min={1}
+                value={form.headcount ?? 1}
+                onChange={(e) =>
+                  setForm({ ...form, headcount: Math.max(1, Number(e.target.value) || 1) })
+                }
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                Hạn tuyển (Deadline)
+              </label>
+              <input
+                type="date"
+                value={form.deadline ?? ""}
+                onChange={(e) => setForm({ ...form, deadline: e.target.value })}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
               />
             </div>

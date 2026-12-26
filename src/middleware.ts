@@ -55,6 +55,15 @@ export async function middleware(request: NextRequest) {
     (!ownerEmail || user?.email?.toLowerCase() === ownerEmail);
 
   if (!isAllowed) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        {
+          error:
+            "Phiên đăng nhập đã hết hạn hoặc không có quyền truy cập. Vui lòng đăng nhập lại.",
+        },
+        { status: 401 }
+      );
+    }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     return NextResponse.redirect(loginUrl);

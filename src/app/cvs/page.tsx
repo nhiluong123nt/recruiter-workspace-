@@ -1106,6 +1106,31 @@ export default function CvsPage() {
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
                 />
               </div>
+              <div className="sm:col-span-3">
+                <label className="block text-slate-500 mb-1">
+                  Link Facebook / LinkedIn / Portfolio ứng viên (để trống nếu không có)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    value={editingCv.social_link ?? ""}
+                    onChange={(e) =>
+                      setEditingCv({ ...editingCv, social_link: e.target.value || null })
+                    }
+                    placeholder="https://facebook.com/... hoặc https://linkedin.com/in/..."
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  />
+                  {editingCv.social_link && (
+                    <a
+                      href={editingCv.social_link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-lg bg-[#ECEBFF] text-[#5B5CE6] font-medium hover:bg-[#6C63FF] hover:text-white transition-colors"
+                    >
+                      Mở link
+                    </a>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-zinc-900/70 space-y-3 text-xs">

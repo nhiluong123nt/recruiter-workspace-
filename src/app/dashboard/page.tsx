@@ -61,6 +61,39 @@ export default function DashboardPage() {
   const talentPoolCount = activeCvs.filter((c) => c.is_talent_pool).length;
   const totalCv = Math.max(activeCvs.length, 1);
 
+  // Real 6-month CV activity data for SVG chart
+  const monthlyTrend = useMemo(() => {
+    const now = new Date();
+    const buckets: { label: string; year: number; month: number; count: number }[] = [];
+    for (let offset = 5; offset >= 0; offset--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+      buckets.push({
+        label: `T${d.getMonth() + 1}`,
+        year: d.getFullYear(),
+        month: d.getMonth(),
+        count: 0,
+      });
+    }
+    for (const cv of activeCvs) {
+      const dt = new Date(cv.created_at);
+      const found = buckets.find(
+        (b) => b.year === dt.getFullYear() && b.month === dt.getMonth()
+      );
+      if (found) found.count += 1;
+    }
+    const maxCount = Math.max(...buckets.map((b) => b.count), 1);
+    const points = buckets.map((b, i) => {
+      const x = Math.round((i / 5) * 300) + 10;
+      const y = Math.round(92 - (b.count / maxCount) * 68);
+      return { ...b, x, y };
+    });
+    const linePath = points
+      .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`)
+      .join(" ");
+    const areaPath = `${linePath} L ${points[points.length - 1].x} 105 L ${points[0].x} 105 Z`;
+    return { points, linePath, areaPath };
+  }, [activeCvs]);
+
   // Smart Alerts (Nhắc việc thông minh)
   const smartAlerts = useMemo(() => {
     const alerts: { id: string; text: string; href: string; tone: "warn" | "urgent" }[] = [];
@@ -338,7 +371,7 @@ export default function DashboardPage() {
               </span>
             </div>
 
-            {/* Clean SVG Spline Chart */}
+            {/* Dynamic 6-Month CV Trend SVG Chart */}
             <div className="h-32 w-full relative">
               <svg viewBox="0 0 320 110" className="w-full h-full overflow-visible">
                 <defs>
@@ -347,26 +380,36 @@ export default function DashboardPage() {
                     <stop offset="100%" stopColor="#6C63FF" stopOpacity="0" />
                   </linearGradient>
                 </defs>
+                <path d={monthlyTrend.areaPath} fill="url(#splineFill)" />
                 <path
-                  d="M0 85 C 45 70, 75 95, 115 55 C 155 15, 195 65, 235 35 C 275 10, 295 45, 320 25 L 320 110 L 0 110 Z"
-                  fill="url(#splineFill)"
-                />
-                <path
-                  d="M0 85 C 45 70, 75 95, 115 55 C 155 15, 195 65, 235 35 C 275 10, 295 45, 320 25"
+                  d={monthlyTrend.linePath}
                   fill="none"
                   stroke="#6C63FF"
                   strokeWidth="3"
                   strokeLinecap="round"
+                  strokeLinejoin="round"
                 />
-                <circle cx="235" cy="35" r="5" fill="#111111" stroke="#FFFFFF" strokeWidth="2" />
+                {monthlyTrend.points.map((p) => (
+                  <g key={`${p.year}-${p.month}`}>
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r="4.5"
+                      fill="#111111"
+                      stroke="#FFFFFF"
+                      strokeWidth="2"
+                    >
+                      <title>{`${p.label}/${p.year}: ${p.count} CV`}</title>
+                    </circle>
+                  </g>
+                ))}
               </svg>
-              <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                <span>T2</span>
-                <span>T3</span>
-                <span>T4</span>
-                <span>T5</span>
-                <span>T6</span>
-                <span>T7</span>
+              <div className="flex justify-between text-[10px] text-slate-400 mt-1 px-1">
+                {monthlyTrend.points.map((p) => (
+                  <span key={`${p.year}-${p.month}`}>
+                    {p.label} ({p.count})
+                  </span>
+                ))}
               </div>
             </div>
           </section>
