@@ -570,11 +570,11 @@ export default function JdsPage() {
   }, [activeWorkspaceId]);
 
   React.useEffect(() => {
-    if (!isCreating && selectedJd && form.title === "" && selectedJd.title !== "") {
+    if (!isCreating && selectedJd) {
       openExisting(selectedJd);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedJd?.id]);
+  }, [selectedJd?.id, selectedJd?.updated_at]);
 
   const extraFilterOptions: { key: ExtraFilterKey; label: string }[] = [
     { key: "industry", label: "Ngành" },

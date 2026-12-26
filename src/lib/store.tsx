@@ -609,7 +609,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   ) => {
     const targetWsId = getDefaultWorkspaceIdForNewItem();
     const ws = state.workspaces.find((w) => w.id === targetWsId);
-    const profile = ws?.kind === "ctv" ? state.ctvProfile : state.recruiterProfile;
+    const baseProf = ws?.kind === "ctv" ? state.ctvProfile : state.recruiterProfile;
+    const profile = ws?.profile ? { ...baseProf, ...ws.profile } : baseProf;
     const syncedAt = new Date().toISOString();
     let added = 0;
     let updated = 0;
@@ -640,11 +641,21 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               j.title.trim().toLowerCase().replace(/\s+/g, " ") === rowKey)
         );
 
+        const resolvedCategory =
+          item.job_category ??
+          detectJobCategory(item.title, item.industry, item.content_markdown);
+        const resolvedApplyInstruction =
+          item.apply_instruction?.trim() ||
+          (resolvedCategory === "labor" && profile.apply_instruction_labor?.trim()
+            ? profile.apply_instruction_labor.trim()
+            : profile.apply_instruction);
+
         if (existingIdx >= 0) {
           const cur = nextJds[existingIdx];
           nextJds[existingIdx] = {
             ...cur,
             status: item.status || cur.status,
+            job_category: resolvedCategory,
             sheet_row_key: rowKey,
             sheet_raw_content: item.sheet_raw_content || item.content_markdown,
             google_doc_url: item.google_doc_url || cur.google_doc_url,
@@ -658,6 +669,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
                   location: item.location || cur.location,
                   experience_level: item.experience_level || cur.experience_level,
                   salary_range: item.salary_range ?? cur.salary_range,
+                  working_hours: item.working_hours || cur.working_hours,
+                  benefits: item.benefits || cur.benefits,
+                  apply_instruction: resolvedApplyInstruction,
+                  internal_notes: item.internal_notes ?? cur.internal_notes,
                   content_markdown: item.content_markdown || cur.content_markdown,
                 }),
           };
@@ -667,12 +682,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             ...item,
             id: makeId("jd"),
             workspace_id: targetWsId,
+            job_category: resolvedCategory,
             source_type: ws?.kind === "company" ? "internal" : "external",
             source_name: item.source_name || ws?.name || "Google Sheet nguồn ngoài",
             is_blind: item.is_blind ?? (ws?.auto_blind ?? true),
             working_hours: item.working_hours || profile.default_working_hours,
             benefits: item.benefits || profile.default_benefits,
-            apply_instruction: item.apply_instruction || profile.apply_instruction,
+            apply_instruction: resolvedApplyInstruction,
             sheet_row_key: rowKey,
             sheet_raw_content: item.sheet_raw_content || item.content_markdown,
             is_edited_by_me: false,
