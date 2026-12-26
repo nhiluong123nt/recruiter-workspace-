@@ -27,22 +27,20 @@ import {
 import { CtvPlaybookModal } from "@/components/CtvPlaybookModal";
 import { JdSheetImportModal } from "@/components/JdSheetImportModal";
 import { SmartCombobox } from "@/components/SmartCombobox";
+import {
+  buildCleanJdText,
+  buildShortJdAttachmentMessage,
+  DEFAULT_JD_SECTION_ORDER,
+  exportCleanJdPdf,
+  exportCleanJdWord,
+} from "@/lib/jd-export";
 import { useWorkspace } from "@/lib/store";
-import { cleanTextForSocialCopy } from "@/lib/text-clean";
 import type {
   JdOutputSectionKey,
   JdSourceType,
   JdStatus,
   JobDescription,
 } from "@/lib/types";
-
-const DEFAULT_JD_SECTION_ORDER: JdOutputSectionKey[] = [
-  "header_info",
-  "responsibilities",
-  "working_hours",
-  "benefits",
-  "apply_info",
-];
 
 const JD_SECTION_LABELS: Record<JdOutputSectionKey, string> = {
   header_info: "1. Thông tin chung (Vị trí, Đơn vị/Ẩn danh, Địa điểm, Lương, KN)",
@@ -347,66 +345,21 @@ export default function JdsPage() {
   };
 
   const handleCopyCleanJd = async () => {
-    const companyLine =
-      form.source_type === "external" && form.is_blind
-        ? form.public_company_alias?.trim() || "Doanh nghiệp đối tác (ẩn danh)"
-        : form.internal_company_name?.trim() ||
-          form.public_company_alias?.trim() ||
-          recruiterProfile.recruiter_name;
-
-    const headerPrefix =
-      recruiterProfile.jd_header_prefix?.trim() || "THÔNG TIN TUYỂN DỤNG:";
-
-    const sectionBuilders: Record<JdOutputSectionKey, string | null> = {
-      header_info: [
-        `${headerPrefix} ${form.title || "Vị trí tuyển dụng"}`,
-        `• Đơn vị: ${companyLine}`,
-        form.location ? `• Địa điểm làm việc: ${form.location}` : null,
-        form.experience_level ? `• Kinh nghiệm: ${form.experience_level}` : null,
-        form.salary_range ? `• Mức lương: ${form.salary_range}` : null,
-      ]
-        .filter(Boolean)
-        .join("\n"),
-      responsibilities: form.content_markdown?.trim()
-        ? `MÔ TẢ CÔNG VIỆC & YÊU CẦU:\n${cleanTextForSocialCopy(form.content_markdown)}`
-        : null,
-      requirements: null,
-      working_hours: form.working_hours?.trim()
-        ? `THỜI GIAN LÀM VIỆC:\n• ${cleanTextForSocialCopy(form.working_hours)}`
-        : null,
-      benefits: form.benefits?.trim()
-        ? `ĐÃI NGỘ & PHÚC LỢI:\n${cleanTextForSocialCopy(form.benefits)}`
-        : null,
-      apply_info: [
-        "THÔNG TIN & YÊU CẦU ỨNG TUYỂN:",
-        `• Phụ trách tuyển dụng: ${recruiterProfile.recruiter_name}`,
-        recruiterProfile.apply_email
-          ? `• Email nhận CV: ${recruiterProfile.apply_email}`
-          : null,
-        recruiterProfile.apply_phone_zalo
-          ? `• SĐT / Zalo hỗ trợ: ${recruiterProfile.apply_phone_zalo}`
-          : null,
-        form.apply_instruction?.trim()
-          ? `• Yêu cầu nộp hồ sơ: ${form.apply_instruction.trim()}`
-          : recruiterProfile.apply_instruction
-          ? `• Yêu cầu nộp hồ sơ: ${recruiterProfile.apply_instruction}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    };
-
-    const blocks = activeSectionOrder
-      .filter((key) => !hiddenSectionSet.has(key))
-      .map((key) => sectionBuilders[key])
-      .filter((block): block is string => Boolean(block && block.trim()));
-
-    await navigator.clipboard.writeText(blocks.join("\n\n"));
+    const text = buildCleanJdText(form, recruiterProfile, true);
+    await navigator.clipboard.writeText(text);
     setCopiedCleanJd(true);
     setFeedback(
-      "Đã copy Bản JD chuẩn theo ĐÚNG thứ tự mục & mẫu yêu cầu bạn đã cấu hình (ẩn nhạy cảm & sạch ký tự *, ##)!"
+      "Đã copy Bản JD đầy đủ theo đúng thứ tự mục & mẫu yêu cầu (kèm link Doc nếu có, đã ẩn thông tin nội bộ)!"
     );
     setTimeout(() => setCopiedCleanJd(false), 1800);
+  };
+
+  const handleCopyShortJd = async () => {
+    const text = buildShortJdAttachmentMessage(form, recruiterProfile);
+    await navigator.clipboard.writeText(text);
+    setFeedback(
+      "Đã copy tin nhắn ngắn gọn kèm link Doc / gợi ý xem file PDF đính kèm — dán gửi ứng viên ngay!"
+    );
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -583,14 +536,19 @@ export default function JdsPage() {
   };
 
   const handleExportDoc = () => {
-    const html = `<html><head><meta charset="utf-8"><title>${form.title}</title></head><body><h1>${form.title}</h1><p><strong>Nguồn:</strong> ${form.source_name} | <strong>Lĩnh vực:</strong> ${form.domain} | <strong>Ngành:</strong> ${form.industry} | <strong>Địa điểm:</strong> ${form.location} | <strong>Kinh nghiệm:</strong> ${form.experience_level}</p><pre style="font-family: Arial; white-space: pre-wrap;">${form.content_markdown}</pre></body></html>`;
-    const blob = new Blob([html], { type: "application/msword" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${(form.title || "JD").replace(/\s+/g, "_")}.doc`;
-    a.click();
-    URL.revokeObjectURL(url);
+    exportCleanJdWord(form, recruiterProfile);
+    setFeedback(
+      "Đã tự tạo & tải file Word (.doc) sạch theo đúng mẫu của bạn (ẩn thông tin nội bộ & hoa hồng CTV)!"
+    );
+  };
+
+  const handleExportPdf = () => {
+    const ok = exportCleanJdPdf(form, recruiterProfile);
+    setFeedback(
+      ok
+        ? "Đã mở bản in PDF A4 sạch theo đúng mẫu của bạn — chọn 'Lưu dưới dạng PDF (Save as PDF)' để gửi ứng viên!"
+        : "Trình duyệt đang chặn cửa sổ bật lên (Popup). Hãy cho phép Popup để tự tạo PDF nhé!"
+    );
   };
 
   // Tự động đồng bộ khung chi tiết bên phải khi đổi Workspace (không giữ JD cũ của workspace trước)
@@ -986,6 +944,21 @@ export default function JdsPage() {
                     <Copy className="w-3.5 h-3.5" /> Copy JD gửi ứng viên
                   </>
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyShortJd}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 cursor-pointer"
+                title="Copy tin nhắn ngắn gọn để gửi kèm file PDF/Word hoặc Link Doc"
+              >
+                <Copy className="w-3.5 h-3.5" /> Tin ngắn kèm file/link
+              </button>
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300 cursor-pointer"
+              >
+                Xuất PDF (Tự tạo)
               </button>
               <button
                 type="button"
