@@ -77,9 +77,11 @@ interface WorkspaceContextValue extends WorkspaceState {
     payload: {
       playbook?: string | null;
       adminContact?: string | null;
+      applyInstruction?: string | null;
       templates?: Omit<CtvSubmissionTemplate, "id">[];
     }
   ) => { addedTemplates: number };
+  applyProfileToWorkspaceJds: (workspaceId: string) => number;
   updateRecruiterProfile: (patch: Partial<RecruiterProfile>) => void;
   addDomain: (name: string) => void;
   addIndustry: (name: string) => void;
@@ -718,8 +720,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             addedTemplates += 1;
           }
         }
+        const baseProf =
+          w.kind === "ctv" ? s.ctvProfile : s.recruiterProfile;
+        const nextProfile =
+          payload.applyInstruction && payload.applyInstruction.trim()
+            ? {
+                ...baseProf,
+                ...(w.profile ?? {}),
+                apply_instruction: payload.applyInstruction.trim(),
+              }
+            : w.profile;
         return {
           ...w,
+          profile: nextProfile,
           playbook:
             payload.playbook !== undefined && payload.playbook !== null
               ? payload.playbook
@@ -734,6 +747,31 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }),
     }));
     return { addedTemplates };
+  };
+
+  const applyProfileToWorkspaceJds = (workspaceId: string) => {
+    let count = 0;
+    const ts = new Date().toISOString();
+    setState((s) => {
+      const ws = s.workspaces.find((w) => w.id === workspaceId);
+      const fallback = ws?.kind === "ctv" ? s.ctvProfile : s.recruiterProfile;
+      const prof = ws?.profile ? { ...fallback, ...ws.profile } : fallback;
+      const nextJds = s.jds.map((j) => {
+        if (j.deleted_at || (j.workspace_id || "ws-company") !== workspaceId) {
+          return j;
+        }
+        count += 1;
+        return {
+          ...j,
+          apply_instruction: prof.apply_instruction,
+          working_hours: j.working_hours || prof.default_working_hours,
+          benefits: j.benefits || prof.default_benefits,
+          updated_at: ts,
+        };
+      });
+      return { ...s, jds: nextJds };
+    });
+    return count;
   };
 
   const nowIso = () => new Date().toISOString();
@@ -1075,6 +1113,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         syncAllSheets,
         upsertJdsFromSheetRows,
         mergeWorkspacePlaybookAndTemplates,
+        applyProfileToWorkspaceJds,
         updateRecruiterProfile,
         addDomain,
         addIndustry,

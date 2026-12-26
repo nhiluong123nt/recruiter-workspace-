@@ -25,6 +25,7 @@ export interface SmartSheetImportPayload {
   jds: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updated_at">[];
   playbook: string | null;
   adminContact: string | null;
+  applyInstruction: string | null;
   templates: Omit<CtvSubmissionTemplate, "id">[];
 }
 
@@ -163,11 +164,14 @@ export function JdSheetImportModal({
     const contacts = Array.from(
       new Set(guideTabs.flatMap((t) => t.extractedContacts))
     );
+    const applyInstruction =
+      guideTabs.map((t) => t.extractedApplyInstruction).find(Boolean) ?? null;
     const templates = guideTabs.flatMap((t) => t.extractedTemplates);
     return {
       tabCount: guideTabs.length,
       playbookText: playbookBlocks.join("\n\n") || null,
       adminContact: contacts.join(" | ") || null,
+      applyInstruction,
       templates,
     };
   }, [activeTabs]);
@@ -198,12 +202,19 @@ export function JdSheetImportModal({
       ...c.item,
       source_name: sourceName.trim() || c.item.source_name,
       is_blind: isBlind || c.isBlindDetected,
+      apply_instruction:
+        c.item.apply_instruction ||
+        (saveGuideAndTemplates ? guideSummary.applyInstruction : null) ||
+        undefined,
     }));
 
     onImport({
       jds,
       playbook: saveGuideAndTemplates ? guideSummary.playbookText : null,
       adminContact: saveGuideAndTemplates ? guideSummary.adminContact : null,
+      applyInstruction: saveGuideAndTemplates
+        ? guideSummary.applyInstruction
+        : null,
       templates: saveGuideAndTemplates ? guideSummary.templates : [],
     });
     onClose();

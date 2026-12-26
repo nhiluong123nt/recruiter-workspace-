@@ -30,6 +30,7 @@ export interface ParsedSheetTab {
   skippedEmptyCount: number;
   guideText: string;
   extractedContacts: string[];
+  extractedApplyInstruction: string | null;
   extractedTemplates: Omit<CtvSubmissionTemplate, "id">[];
 }
 
@@ -257,6 +258,37 @@ function detectContacts(text: string): string[] {
   return Array.from(found).slice(0, 8);
 }
 
+function extractApplyInstructionFromGuide(rows: string[][]): string | null {
+  const flatText = norm(rows.flat().join(" | "));
+  if (
+    flatText.includes("khai thác thông tin gì") &&
+    flatText.includes("phổ thông") &&
+    flatText.includes("văn phòng")
+  ) {
+    return "LĐPT: Cung cấp Họ tên, Năm sinh, SĐT, Ngày giờ PV (mang CCCD/VNeID cấp 2 khi đi PV). Văn phòng: Gửi CV + Ngày giờ PV.";
+  }
+  if (
+    flatText.includes("thông tin gửi cv") &&
+    flatText.includes("mức lương mong muốn")
+  ) {
+    return "Gửi CV kèm thông tin: Họ tên, Email, SĐT, Năm sinh, Mức lương mong muốn, Thời gian nhận việc, Nơi ở hiện tại (tỉnh/thành).";
+  }
+  for (const row of rows) {
+    for (let c = 0; c < row.length; c++) {
+      const l = norm(row[c] ?? "");
+      if (
+        l.includes("khai thác thông tin gì") ||
+        l.includes("yêu cầu gửi hồ sơ") ||
+        l.includes("hồ sơ ứng tuyển gồm")
+      ) {
+        const val = (row[c + 1] ?? "").replace(/\s+/g, " ").trim();
+        if (val.length >= 15) return val.slice(0, 260);
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Tự trích xuất các Mẫu gửi CV / Lịch PV / Email có sẵn trong tab Hướng dẫn của CTV
  */
@@ -420,6 +452,7 @@ function classifyAndParseTab(
       skippedEmptyCount: 0,
       guideText: "",
       extractedContacts: [],
+      extractedApplyInstruction: null,
       extractedTemplates: [],
     };
   }
@@ -454,6 +487,7 @@ function classifyAndParseTab(
       skippedEmptyCount: 0,
       guideText: "",
       extractedContacts: [],
+      extractedApplyInstruction: null,
       extractedTemplates: [],
     };
   }
@@ -679,6 +713,7 @@ function classifyAndParseTab(
       skippedEmptyCount,
       guideText: "",
       extractedContacts: [],
+      extractedApplyInstruction: null,
       extractedTemplates: [],
     };
   }
@@ -694,6 +729,7 @@ function classifyAndParseTab(
   }
   const guideText = guideLines.join("\n");
   const contacts = detectContacts(guideText);
+  const applyInstruction = extractApplyInstructionFromGuide(nonEmptyRows);
   const templates = extractTemplatesFromGuide(nonEmptyRows, contacts);
 
   const isGuide =
@@ -721,6 +757,7 @@ function classifyAndParseTab(
     skippedEmptyCount: 0,
     guideText,
     extractedContacts: contacts,
+    extractedApplyInstruction: applyInstruction,
     extractedTemplates: templates,
   };
 }

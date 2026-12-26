@@ -100,6 +100,7 @@ export default function JdsPage() {
     addJd,
     upsertJdsFromSheetRows,
     mergeWorkspacePlaybookAndTemplates,
+    applyProfileToWorkspaceJds,
     updateJd,
     softDeleteJd,
     softDeleteJds,
@@ -1375,7 +1376,7 @@ export default function JdsPage() {
           <div className="bg-white dark:bg-[#111113] rounded-3xl border border-slate-200 dark:border-zinc-800 w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
               <div className="font-bold text-base text-[#111111] dark:text-zinc-100">
-                Cấu hình Mẫu JD & Thông tin ứng tuyển của tôi
+                Cấu hình Mẫu JD & Yêu cầu gửi — {currentWorkspace?.name || activeWorkspaceLabel}
               </div>
               <button
                 type="button"
@@ -1386,7 +1387,7 @@ export default function JdsPage() {
               </button>
             </div>
             <p className="text-slate-500">
-              Lưu sẵn 1 lần để mọi JD bạn tự tạo (hoặc phân tích từ nguồn ngoài) tự động ghép đúng Email, Zalo, Giờ làm, Đãi ngộ chung & Yêu cầu nộp hồ sơ theo mẫu của riêng bạn.
+              Cấu hình này được <strong>lưu riêng cho từng Công ty / CTV</strong> ({currentWorkspace?.name || activeWorkspaceLabel}). Mọi JD mới, bản Copy hoặc file PDF/Word xuất ra sẽ tự động áp dụng đúng mẫu yêu cầu của bên này.
             </p>
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1527,16 +1528,37 @@ export default function JdsPage() {
                 </div>
               </div>
             </div>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              {currentWorkspace && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const updatedCount = applyProfileToWorkspaceJds(currentWorkspace.id);
+                    setForm((prev) => ({
+                      ...prev,
+                      apply_instruction: recruiterProfile.apply_instruction,
+                    }));
+                    setShowProfileModal(false);
+                    setFeedback(
+                      `Đã cập nhật Yêu cầu gửi hồ sơ của [${currentWorkspace.name}] cho toàn bộ ${updatedCount} JD hiện có!`
+                    );
+                  }}
+                  className="px-4 py-2 rounded-full border border-[#5B5CE6] text-[#5B5CE6] hover:bg-[#ECEBFF] font-semibold cursor-pointer"
+                >
+                  Cập nhật cho tất cả JD của {currentWorkspace.name}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setShowProfileModal(false);
-                  setFeedback("Đã lưu Cấu hình Mẫu JD & Thông tin ứng tuyển của bạn!");
+                  setFeedback(
+                    `Đã lưu Cấu hình Mẫu JD & Yêu cầu gửi riêng cho [${currentWorkspace?.name || activeWorkspaceLabel}]!`
+                  );
                 }}
                 className="px-5 py-2 rounded-full bg-[#111111] dark:bg-[#6C63FF] text-white font-semibold cursor-pointer"
               >
-                Xong & Áp dụng
+                Xong & Lưu mẫu
               </button>
             </div>
           </div>
@@ -1563,11 +1585,15 @@ export default function JdsPage() {
             let tplCount = 0;
             if (
               currentWorkspace &&
-              (payload.playbook || payload.adminContact || payload.templates.length > 0)
+              (payload.playbook ||
+                payload.adminContact ||
+                payload.applyInstruction ||
+                payload.templates.length > 0)
             ) {
               const res = mergeWorkspacePlaybookAndTemplates(currentWorkspace.id, {
                 playbook: payload.playbook,
                 adminContact: payload.adminContact,
+                applyInstruction: payload.applyInstruction,
                 templates: payload.templates,
               });
               tplCount = res.addedTemplates;
