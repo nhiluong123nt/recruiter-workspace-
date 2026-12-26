@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 import { tokenizeRawCtvTemplate } from "@/lib/ctv-templates";
 import type {
   CtvSubmissionTemplate,
+  JdJobCategory,
   JdStatus,
   JobDescription,
 } from "@/lib/types";
@@ -31,6 +32,7 @@ export interface ParsedSheetTab {
   guideText: string;
   extractedContacts: string[];
   extractedApplyInstruction: string | null;
+  extractedApplyInstructionLabor: string | null;
   extractedTemplates: Omit<CtvSubmissionTemplate, "id">[];
 }
 
@@ -258,20 +260,66 @@ function detectContacts(text: string): string[] {
   return Array.from(found).slice(0, 8);
 }
 
-function extractApplyInstructionFromGuide(rows: string[][]): string | null {
+export function detectJobCategory(
+  title: string,
+  industry = "",
+  desc = ""
+): JdJobCategory {
+  const hay = norm(`${title} ${industry} ${desc}`);
+  const laborKeywords = [
+    "thời vụ",
+    "phổ thông",
+    "lđpt",
+    "công nhân",
+    "sản xuất",
+    "sơ chế",
+    "đóng gói",
+    "lắp ráp",
+    "bánh bao",
+    "bánh kẹo",
+    "nhà máy",
+    "thủ kho",
+    "nhân viên kho",
+    "bảo vệ",
+    "buồng phòng",
+    "housekeeping",
+    "lái xe",
+    "giao hàng",
+    "bếp trưởng",
+    "phụ bếp",
+    "nhân viên order",
+    "tạp vụ",
+    "vận hành máy",
+  ];
+  return laborKeywords.some((k) => hay.includes(k)) ? "labor" : "office";
+}
+
+function extractApplyInstructionFromGuide(rows: string[][]): {
+  office: string | null;
+  labor: string | null;
+} {
   const flatText = norm(rows.flat().join(" | "));
   if (
     flatText.includes("khai thác thông tin gì") &&
     flatText.includes("phổ thông") &&
     flatText.includes("văn phòng")
   ) {
-    return "LĐPT: Cung cấp Họ tên, Năm sinh, SĐT, Ngày giờ PV (mang CCCD/VNeID cấp 2 khi đi PV). Văn phòng: Gửi CV + Ngày giờ PV.";
+    return {
+      labor:
+        "Họ tên, năm sinh, số điện thoại (bắt buộc) • Ngày giờ phỏng vấn (bắt buộc) • Ảnh CCCD (không bắt buộc, đi phỏng vấn mang CCCD/VNeID cấp 2 để check thông tin chính chủ).",
+      office: "CV ứng viên (bắt buộc) • Ngày giờ phỏng vấn (bắt buộc).",
+    };
   }
   if (
     flatText.includes("thông tin gửi cv") &&
     flatText.includes("mức lương mong muốn")
   ) {
-    return "Gửi CV kèm thông tin: Họ tên, Email, SĐT, Năm sinh, Mức lương mong muốn, Thời gian nhận việc, Nơi ở hiện tại (tỉnh/thành).";
+    return {
+      office:
+        "Gửi CV kèm thông tin: Họ tên, Email, SĐT, Năm sinh, Mức lương mong muốn, Thời gian nhận việc, Nơi ở hiện tại (tỉnh/thành).",
+      labor:
+        "Cung cấp: Họ tên, Năm sinh, SĐT, Nơi ở hiện tại và Ngày giờ có thể đi phỏng vấn.",
+    };
   }
   for (const row of rows) {
     for (let c = 0; c < row.length; c++) {
@@ -282,11 +330,11 @@ function extractApplyInstructionFromGuide(rows: string[][]): string | null {
         l.includes("hồ sơ ứng tuyển gồm")
       ) {
         const val = (row[c + 1] ?? "").replace(/\s+/g, " ").trim();
-        if (val.length >= 15) return val.slice(0, 260);
+        if (val.length >= 15) return { office: val.slice(0, 260), labor: null };
       }
     }
   }
-  return null;
+  return { office: null, labor: null };
 }
 
 /**
@@ -453,6 +501,7 @@ function classifyAndParseTab(
       guideText: "",
       extractedContacts: [],
       extractedApplyInstruction: null,
+      extractedApplyInstructionLabor: null,
       extractedTemplates: [],
     };
   }
@@ -488,6 +537,7 @@ function classifyAndParseTab(
       guideText: "",
       extractedContacts: [],
       extractedApplyInstruction: null,
+      extractedApplyInstructionLabor: null,
       extractedTemplates: [],
     };
   }
@@ -663,6 +713,7 @@ function classifyAndParseTab(
 
       const isActive = status === "open" || status === "urgent";
       const rowKey = `${norm(defaultSourceName)}::${norm(tabName)}::${norm(cleanTitle)}::${norm(rawCompany).slice(0, 40)}`;
+      const jobCategory = detectJobCategory(cleanTitle, inferredIndustry, desc);
 
       jds.push({
         key: `${tabName}-${r}`,
@@ -673,6 +724,7 @@ function classifyAndParseTab(
         isBlindDetected,
         item: {
           job_code: jobCode,
+          job_category: jobCategory,
           title: cleanTitle,
           source_type: "external",
           source_name: defaultSourceName,
@@ -714,6 +766,7 @@ function classifyAndParseTab(
       guideText: "",
       extractedContacts: [],
       extractedApplyInstruction: null,
+      extractedApplyInstructionLabor: null,
       extractedTemplates: [],
     };
   }
@@ -729,7 +782,7 @@ function classifyAndParseTab(
   }
   const guideText = guideLines.join("\n");
   const contacts = detectContacts(guideText);
-  const applyInstruction = extractApplyInstructionFromGuide(nonEmptyRows);
+  const applyInstructions = extractApplyInstructionFromGuide(nonEmptyRows);
   const templates = extractTemplatesFromGuide(nonEmptyRows, contacts);
 
   const isGuide =
@@ -757,7 +810,8 @@ function classifyAndParseTab(
     skippedEmptyCount: 0,
     guideText,
     extractedContacts: contacts,
-    extractedApplyInstruction: applyInstruction,
+    extractedApplyInstruction: applyInstructions.office,
+    extractedApplyInstructionLabor: applyInstructions.labor,
     extractedTemplates: templates,
   };
 }

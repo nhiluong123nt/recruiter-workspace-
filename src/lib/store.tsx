@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { detectJobCategory } from "@/lib/sheet-workbook";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   DEFAULT_DOMAINS,
@@ -78,6 +79,7 @@ interface WorkspaceContextValue extends WorkspaceState {
       playbook?: string | null;
       adminContact?: string | null;
       applyInstruction?: string | null;
+      applyInstructionLabor?: string | null;
       templates?: Omit<CtvSubmissionTemplate, "id">[];
     }
   ) => { addedTemplates: number };
@@ -722,14 +724,24 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         }
         const baseProf =
           w.kind === "ctv" ? s.ctvProfile : s.recruiterProfile;
-        const nextProfile =
-          payload.applyInstruction && payload.applyInstruction.trim()
-            ? {
-                ...baseProf,
-                ...(w.profile ?? {}),
-                apply_instruction: payload.applyInstruction.trim(),
-              }
-            : w.profile;
+        const hasApplyPatch =
+          Boolean(payload.applyInstruction?.trim()) ||
+          Boolean(payload.applyInstructionLabor?.trim());
+        const nextProfile = hasApplyPatch
+          ? {
+              ...baseProf,
+              ...(w.profile ?? {}),
+              ...(payload.applyInstruction?.trim()
+                ? { apply_instruction: payload.applyInstruction.trim() }
+                : {}),
+              ...(payload.applyInstructionLabor?.trim()
+                ? {
+                    apply_instruction_labor:
+                      payload.applyInstructionLabor.trim(),
+                  }
+                : {}),
+            }
+          : w.profile;
         return {
           ...w,
           profile: nextProfile,
@@ -761,9 +773,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           return j;
         }
         count += 1;
+        const cat =
+          j.job_category ??
+          detectJobCategory(j.title, j.industry, j.content_markdown);
+        const matchedInstruction =
+          cat === "labor" && prof.apply_instruction_labor?.trim()
+            ? prof.apply_instruction_labor.trim()
+            : prof.apply_instruction;
         return {
           ...j,
-          apply_instruction: prof.apply_instruction,
+          job_category: cat,
+          apply_instruction: matchedInstruction,
           working_hours: j.working_hours || prof.default_working_hours,
           benefits: j.benefits || prof.default_benefits,
           updated_at: ts,

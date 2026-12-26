@@ -27,6 +27,7 @@ export interface SmartSheetImportPayload {
   playbook: string | null;
   adminContact: string | null;
   applyInstruction: string | null;
+  applyInstructionLabor: string | null;
   templates: Omit<CtvSubmissionTemplate, "id">[];
 }
 
@@ -175,6 +176,8 @@ export function JdSheetImportModal({
     );
     const applyInstruction =
       guideTabs.map((t) => t.extractedApplyInstruction).find(Boolean) ?? null;
+    const applyInstructionLabor =
+      guideTabs.map((t) => t.extractedApplyInstructionLabor).find(Boolean) ?? null;
     const templates = guideTabs.flatMap((t) => t.extractedTemplates);
     return {
       tabCount: guideTabs.length,
@@ -184,6 +187,7 @@ export function JdSheetImportModal({
         aiPlaybookOverride?.adminContact ?? (contacts.join(" | ") || null),
       applyInstruction:
         aiPlaybookOverride?.applyInstruction ?? applyInstruction,
+      applyInstructionLabor,
       templates:
         aiPlaybookOverride && aiPlaybookOverride.templates.length > 0
           ? aiPlaybookOverride.templates
@@ -249,15 +253,21 @@ export function JdSheetImportModal({
   };
 
   const handleConfirmImport = () => {
-    const jds = selectedJdsToImport.map((c) => ({
-      ...c.item,
-      source_name: sourceName.trim() || c.item.source_name,
-      is_blind: isBlind || c.isBlindDetected,
-      apply_instruction:
-        c.item.apply_instruction ||
-        (saveGuideAndTemplates ? guideSummary.applyInstruction : null) ||
-        undefined,
-    }));
+    const jds = selectedJdsToImport.map((c) => {
+      const isLabor = c.item.job_category === "labor";
+      const matchedInstruction = saveGuideAndTemplates
+        ? isLabor
+          ? guideSummary.applyInstructionLabor || guideSummary.applyInstruction
+          : guideSummary.applyInstruction
+        : null;
+      return {
+        ...c.item,
+        source_name: sourceName.trim() || c.item.source_name,
+        is_blind: isBlind || c.isBlindDetected,
+        apply_instruction:
+          c.item.apply_instruction || matchedInstruction || undefined,
+      };
+    });
 
     onImport({
       jds,
@@ -265,6 +275,9 @@ export function JdSheetImportModal({
       adminContact: saveGuideAndTemplates ? guideSummary.adminContact : null,
       applyInstruction: saveGuideAndTemplates
         ? guideSummary.applyInstruction
+        : null,
+      applyInstructionLabor: saveGuideAndTemplates
+        ? guideSummary.applyInstructionLabor
         : null,
       templates: saveGuideAndTemplates ? guideSummary.templates : [],
     });

@@ -1,5 +1,6 @@
 export type JdSourceType = "internal" | "external";
 export type JdStatus = "urgent" | "open" | "on_hold" | "closed";
+export type JdJobCategory = "office" | "labor";
 
 export type SocialPlatform =
   | "threads"
@@ -100,6 +101,7 @@ export interface RecruiterProfile {
   apply_email: string;
   apply_phone_zalo: string;
   apply_instruction: string;
+  apply_instruction_labor?: string;
   default_working_hours: string;
   default_benefits: string;
   jd_header_prefix?: string;
@@ -111,6 +113,7 @@ export interface JobDescription {
   id: string;
   workspace_id?: string;
   job_code?: string | null;
+  job_category?: JdJobCategory;
   title: string;
   source_type: JdSourceType;
   source_name: string;

@@ -35,6 +35,7 @@ import {
 } from "@/lib/jd-export";
 import { useWorkspace } from "@/lib/store";
 import type {
+  JdJobCategory,
   JdOutputSectionKey,
   JdSourceType,
   JdStatus,
@@ -55,6 +56,7 @@ const EMPTY_JD: Omit<
   "id" | "deleted_at" | "created_at" | "updated_at"
 > = {
   title: "",
+  job_category: "office",
   source_type: "internal",
   source_name: "Công ty nội bộ",
   is_blind: false,
@@ -279,6 +281,7 @@ export default function JdsPage() {
     setSelectedId(jd.id);
     setForm({
       title: jd.title,
+      job_category: jd.job_category ?? "office",
       source_type: jd.source_type,
       source_name:
         jd.source_name ||
@@ -1162,6 +1165,31 @@ export default function JdsPage() {
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+                Nhóm vị trí (tự chọn đúng mẫu yêu cầu gửi hồ sơ)
+              </label>
+              <select
+                value={form.job_category ?? "office"}
+                onChange={(e) => {
+                  const cat = e.target.value as JdJobCategory;
+                  const nextInstruction =
+                    cat === "labor" && recruiterProfile.apply_instruction_labor?.trim()
+                      ? recruiterProfile.apply_instruction_labor.trim()
+                      : recruiterProfile.apply_instruction;
+                  setForm({
+                    ...form,
+                    job_category: cat,
+                    apply_instruction: nextInstruction,
+                  });
+                }}
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+              >
+                <option value="office">Việc làm Văn phòng (Yêu cầu CV)</option>
+                <option value="labor">Việc làm Phổ thông / LĐPT (Họ tên, SĐT, Năm sinh, CCCD...)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
                 Trạng thái
               </label>
               <select
@@ -1421,7 +1449,7 @@ export default function JdsPage() {
               </div>
               <div>
                 <label className="block text-slate-500 mb-1">
-                  Yêu cầu gửi hồ sơ theo mẫu mặc định (VD: tiêu đề mail, đính kèm gì...)
+                  Yêu cầu gửi hồ sơ — <strong>Việc làm Văn phòng</strong>
                 </label>
                 <textarea
                   rows={2}
@@ -1429,6 +1457,23 @@ export default function JdsPage() {
                   onChange={(e) =>
                     updateRecruiterProfile({ apply_instruction: e.target.value })
                   }
+                  placeholder="VD: CV ứng viên (bắt buộc) • Ngày giờ phỏng vấn (bắt buộc)"
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">
+                  Yêu cầu gửi hồ sơ — <strong>Việc làm Phổ thông (LĐPT)</strong>
+                </label>
+                <textarea
+                  rows={2}
+                  value={recruiterProfile.apply_instruction_labor ?? ""}
+                  onChange={(e) =>
+                    updateRecruiterProfile({
+                      apply_instruction_labor: e.target.value,
+                    })
+                  }
+                  placeholder="VD: Họ tên, năm sinh, SĐT (bắt buộc) • Ngày giờ PV • Mang CCCD/VNeID cấp 2 khi đi PV"
                   className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
                 />
               </div>
@@ -1576,12 +1621,14 @@ export default function JdsPage() {
               (payload.playbook ||
                 payload.adminContact ||
                 payload.applyInstruction ||
+                payload.applyInstructionLabor ||
                 payload.templates.length > 0)
             ) {
               const res = mergeWorkspacePlaybookAndTemplates(currentWorkspace.id, {
                 playbook: payload.playbook,
                 adminContact: payload.adminContact,
                 applyInstruction: payload.applyInstruction,
+                applyInstructionLabor: payload.applyInstructionLabor,
                 templates: payload.templates,
               });
               tplCount = res.addedTemplates;

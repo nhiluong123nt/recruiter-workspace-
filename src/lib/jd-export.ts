@@ -16,6 +16,7 @@ export const DEFAULT_JD_SECTION_ORDER: JdOutputSectionKey[] = [
 type JdExportInput = Pick<
   JobDescription,
   | "title"
+  | "job_category"
   | "source_type"
   | "is_blind"
   | "internal_company_name"
@@ -60,11 +61,11 @@ function buildApplyChannelsLines(
 ): string[] {
   const email = profile.apply_email?.trim();
   const zalo = profile.apply_phone_zalo?.trim();
-  const instruction = (
-    jd.apply_instruction?.trim() ||
-    profile.apply_instruction?.trim() ||
-    ""
-  ).trim();
+  const defaultByCat =
+    jd.job_category === "labor" && profile.apply_instruction_labor?.trim()
+      ? profile.apply_instruction_labor.trim()
+      : profile.apply_instruction?.trim() || "";
+  const instruction = (jd.apply_instruction?.trim() || defaultByCat).trim();
 
   const lines: string[] = [
     "CÁCH THỨC ỨNG TUYỂN (GỬI EMAIL HOẶC ZALO):",
