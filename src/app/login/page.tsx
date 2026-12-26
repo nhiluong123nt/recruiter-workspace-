@@ -32,7 +32,7 @@ export default function LoginPage() {
     });
     setLoading(false);
     if (error) {
-      setMsg(`Đăng nhập thất bại: ${error.message}`);
+      setMsg("Email hoặc mật khẩu không đúng. Vui lòng kiểm tra lại.");
       return;
     }
     router.push("/dashboard");

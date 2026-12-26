@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { generateCandidateReply } from "@/lib/ai/gemini";
+import { isRateLimitError, requireOwnerApi } from "@/lib/security/server-guard";
 
 export async function POST(req: Request) {
+  const guard = await requireOwnerApi("generate-reply", 20);
+  if (guard) return guard;
+
   try {
     const body = (await req.json()) as {
       category?: string;
@@ -20,23 +24,22 @@ export async function POST(req: Request) {
 
     const data = await generateCandidateReply({
       category: body.category ?? "custom",
-      customRequirements: body.customRequirements,
+      customRequirements: body.customRequirements.slice(0, 2000),
       candidateName: body.candidateName,
       jdTitle: body.jdTitle,
-      candidateMessage: body.candidateMessage,
+      candidateMessage: body.candidateMessage?.slice(0, 4000),
     });
 
     return NextResponse.json({ data });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Lỗi AI soạn tin nhắn";
-    const isRateLimit = message.includes("429") || message.toLowerCase().includes("quota");
+    const rateLimited = isRateLimitError(err);
     return NextResponse.json(
       {
-        error: isRateLimit
-          ? "Gemini AI đang chạm giới hạn phút của gói miễn phí. Vui lòng thử lại sau 30 giây."
-          : `Không thể soạn tin nhắn: ${message}`,
+        error: rateLimited
+          ? "Hệ thống AI đang chạm giới hạn phút của gói miễn phí. Vui lòng thử lại sau 30 giây."
+          : "Không thể soạn tin nhắn lúc này. Vui lòng thử lại sau.",
       },
-      { status: isRateLimit ? 429 : 500 }
+      { status: rateLimited ? 429 : 500 }
     );
   }
 }

@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import mammoth from "mammoth";
 import { evaluateCvAgainstJd } from "@/lib/ai/gemini";
+import { isRateLimitError, requireOwnerApi } from "@/lib/security/server-guard";
 import type { JobDescription } from "@/lib/types";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5MB
 
 export async function POST(req: Request) {
+  const guard = await requireOwnerApi("evaluate-cv", 25);
+  if (guard) return guard;
+
   try {
     const formData = await req.formData();
     const file = formData.get("file");
@@ -32,7 +36,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const fileName = file.name;
+    const fileName = file.name.slice(0, 180);
     const lower = fileName.toLowerCase();
     const isPdf = lower.endsWith(".pdf") || file.type === "application/pdf";
     const isDocx =
@@ -62,7 +66,9 @@ export async function POST(req: Request) {
     const data = await evaluateCvAgainstJd(
       jd,
       buffer,
-      isPdf ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      isPdf
+        ? "application/pdf"
+        : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       fileName,
       extractedText,
       otherJds
@@ -70,15 +76,14 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ data });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Lỗi đánh giá CV";
-    const isRateLimit = message.includes("429") || message.toLowerCase().includes("quota");
+    const rateLimited = isRateLimitError(err);
     return NextResponse.json(
       {
-        error: isRateLimit
-          ? "Gemini AI đang chạm giới hạn phút của gói miễn phí. Vui lòng thử lại sau 30 giây."
-          : `Không thể đánh giá CV: ${message}`,
+        error: rateLimited
+          ? "Hệ thống AI đang chạm giới hạn phút của gói miễn phí. Vui lòng thử lại sau 30 giây."
+          : "Không thể đánh giá CV lúc này. Vui lòng kiểm tra file và thử lại.",
       },
-      { status: isRateLimit ? 429 : 500 }
+      { status: rateLimited ? 429 : 500 }
     );
   }
 }

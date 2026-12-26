@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { optimizeText } from "@/lib/ai/gemini";
+import { isRateLimitError, requireOwnerApi } from "@/lib/security/server-guard";
 import type { SocialPlatform } from "@/lib/types";
 
 export async function POST(req: Request) {
+  const guard = await requireOwnerApi("optimize-text", 20);
+  if (guard) return guard;
+
   try {
     const body = (await req.json()) as {
       type?: "post" | "reply";
@@ -20,21 +24,20 @@ export async function POST(req: Request) {
 
     const data = await optimizeText(
       body.type,
-      body.originalText,
-      body.instruction,
+      body.originalText.slice(0, 15_000),
+      body.instruction.slice(0, 1000),
       body.platform
     );
     return NextResponse.json({ data });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Lỗi AI tối ưu hóa";
-    const isRateLimit = message.includes("429") || message.toLowerCase().includes("quota");
+    const rateLimited = isRateLimitError(err);
     return NextResponse.json(
       {
-        error: isRateLimit
-          ? "Gemini AI đang chạm giới hạn phút của gói miễn phí. Vui lòng thử lại sau 30 giây."
-          : `Không thể tối ưu nội dung: ${message}`,
+        error: rateLimited
+          ? "Hệ thống AI đang chạm giới hạn phút của gói miễn phí. Vui lòng thử lại sau 30 giây."
+          : "Không thể tối ưu nội dung lúc này. Vui lòng thử lại sau.",
       },
-      { status: isRateLimit ? 429 : 500 }
+      { status: rateLimited ? 429 : 500 }
     );
   }
 }

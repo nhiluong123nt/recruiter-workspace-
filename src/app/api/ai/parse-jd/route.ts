@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { parseRawJd } from "@/lib/ai/gemini";
+import { isRateLimitError, requireOwnerApi } from "@/lib/security/server-guard";
 
 export async function POST(req: Request) {
+  const guard = await requireOwnerApi("parse-jd", 20);
+  if (guard) return guard;
+
   try {
     const body = (await req.json()) as {
       rawText?: string;
@@ -14,18 +18,20 @@ export async function POST(req: Request) {
       );
     }
 
-    const data = await parseRawJd(body.rawText, body.stripSensitive ?? true);
+    const data = await parseRawJd(
+      body.rawText.slice(0, 30_000),
+      body.stripSensitive ?? true
+    );
     return NextResponse.json({ data });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Lỗi AI không xác định";
-    const isRateLimit = message.includes("429") || message.toLowerCase().includes("quota");
+    const rateLimited = isRateLimitError(err);
     return NextResponse.json(
       {
-        error: isRateLimit
-          ? "Gemini AI đang chạm giới hạn phút của gói miễn phí. Vui lòng thử lại sau 30 giây."
-          : `Không thể bóc tách JD: ${message}`,
+        error: rateLimited
+          ? "Hệ thống AI đang chạm giới hạn phút của gói miễn phí. Vui lòng thử lại sau 30 giây."
+          : "Không thể phân tích JD lúc này. Vui lòng thử lại sau.",
       },
-      { status: isRateLimit ? 429 : 500 }
+      { status: rateLimited ? 429 : 500 }
     );
   }
 }

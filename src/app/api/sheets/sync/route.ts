@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireOwnerApi } from "@/lib/security/server-guard";
 
 interface SyncedSheetRow {
   row_key: string;
@@ -13,19 +14,27 @@ interface SyncedSheetRow {
   sheet_raw_content: string;
 }
 
+/**
+ * SSRF-Safe Google Sheet URL Parser:
+ * Chỉ chấp nhận duy nhất https://docs.google.com/spreadsheets/d/{ID}...
+ */
 function extractSheetCsvUrl(inputUrl: string): string | null {
   const trimmed = inputUrl.trim();
   if (!trimmed) return null;
-  // Already a direct CSV export link
-  if (trimmed.includes("output=csv") || trimmed.includes("format=csv")) {
-    return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" || parsed.hostname !== "docs.google.com") {
+      return null;
+    }
+    const idMatch = parsed.pathname.match(/^\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+    if (!idMatch) return null;
+    const sheetId = idMatch[1];
+    const gidMatch = trimmed.match(/[?&#]gid=(\d+)/);
+    const gid = gidMatch ? gidMatch[1] : "0";
+    return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
+  } catch {
+    return null;
   }
-  const idMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
-  if (!idMatch) return null;
-  const sheetId = idMatch[1];
-  const gidMatch = trimmed.match(/[?&#]gid=(\d+)/);
-  const gid = gidMatch ? gidMatch[1] : "0";
-  return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
 }
 
 function parseCsv(text: string): string[][] {
@@ -105,6 +114,9 @@ function normalizeStatus(raw: string): "urgent" | "open" | "on_hold" | "closed" 
 }
 
 export async function POST(req: Request) {
+  const guard = await requireOwnerApi("sheets-sync", 15);
+  if (guard) return guard;
+
   try {
     const body = (await req.json()) as { sheetUrl?: string };
     if (!body.sheetUrl?.trim()) {
@@ -119,7 +131,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error:
-            "Đường dẫn không đúng định dạng Google Sheet (cần dạng https://docs.google.com/spreadsheets/d/...).",
+            "Chỉ chấp nhận đường dẫn Google Sheet hợp lệ (https://docs.google.com/spreadsheets/d/...).",
         },
         { status: 400 }
       );
@@ -128,6 +140,7 @@ export async function POST(req: Request) {
     const res = await fetch(csvUrl, {
       cache: "no-store",
       redirect: "follow",
+      signal: AbortSignal.timeout(10_000),
     });
 
     const contentType = res.headers.get("content-type") ?? "";
@@ -196,14 +209,9 @@ export async function POST(req: Request) {
         synced_at: new Date().toISOString(),
       },
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
-      {
-        error:
-          err instanceof Error
-            ? `Lỗi đồng bộ Google Sheet: ${err.message}`
-            : "Lỗi kết nối Google Sheet.",
-      },
+      { error: "Không thể đồng bộ Google Sheet lúc này. Vui lòng thử lại sau." },
       { status: 500 }
     );
   }

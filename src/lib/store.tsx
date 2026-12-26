@@ -262,7 +262,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
                 );
               if (upsertErr) {
                 setCloudStatus("error");
-                setCloudError(upsertErr.message);
+                setCloudError("Không thể lưu dữ liệu Cloud lúc này.");
               } else {
                 setCloudStatus("synced");
               }
@@ -317,7 +317,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       );
       if (error) {
         setCloudStatus("error");
-        setCloudError(error.message);
+        setCloudError("Không thể đồng bộ dữ liệu Cloud lúc này.");
       } else {
         setCloudStatus("synced");
         setCloudError(null);
@@ -328,6 +328,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [state, hydrated]);
 
   const signOut = async () => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem("ai_recruiter_active_ws");
+    } catch {
+      // ignore
+    }
     const supabase = createSupabaseBrowserClient();
     if (supabase) {
       await supabase.auth.signOut();
@@ -551,8 +557,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       );
       setTimeout(() => setSyncNotice(null), 5000);
       return { added, updated };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Lỗi đồng bộ Sheet";
+    } catch {
+      const msg = "Không thể đồng bộ Google Sheet lúc này. Vui lòng thử lại sau.";
       setSyncNotice(msg);
       return { added: 0, updated: 0, error: msg };
     } finally {
