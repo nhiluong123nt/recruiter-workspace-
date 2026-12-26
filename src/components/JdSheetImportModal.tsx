@@ -1,374 +1,591 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { FileSpreadsheet, Upload, X } from "lucide-react";
-import type { JobDescription } from "@/lib/types";
+import {
+  BookOpen,
+  Check,
+  EyeOff,
+  FileSpreadsheet,
+  Link2,
+  Search,
+  SkipForward,
+  Upload,
+  X,
+} from "lucide-react";
+import {
+  parseExcelWorkbook,
+  parsePastedSheetText,
+  type ParsedSheetTab,
+  type ParsedWorkbookResult,
+  type SheetTabCategory,
+} from "@/lib/sheet-workbook";
+import type { CtvSubmissionTemplate, JobDescription } from "@/lib/types";
+
+export interface SmartSheetImportPayload {
+  jds: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updated_at">[];
+  playbook: string | null;
+  adminContact: string | null;
+  templates: Omit<CtvSubmissionTemplate, "id">[];
+}
 
 interface JdSheetImportModalProps {
+  defaultSourceName?: string;
+  defaultBlind?: boolean;
+  workspaceName?: string;
   onClose: () => void;
-  onImport: (
-    items: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updated_at">[]
-  ) => void;
+  onImport: (payload: SmartSheetImportPayload) => void;
 }
 
-/**
- * Quote-aware RFC-4180 TSV/CSV parser:
- * Xử lý chuẩn 100% các ô Google Sheet có nhiều dòng xuống hàng (\n) bên trong dấu ngoặc kép "..."
- * không bị vỡ dòng hay lệch cột!
- */
-function parseDelimitedText(raw: string): string[][] {
-  const input = raw.trim();
-  if (!input) return [];
-
-  // Detect delimiter from the first unquoted line
-  let firstLineEnd = input.indexOf("\n");
-  if (firstLineEnd === -1) firstLineEnd = input.length;
-  const firstSlice = input.slice(0, firstLineEnd);
-  const delimiter = firstSlice.includes("\t") ? "\t" : ",";
-
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
-    const next = input[i + 1];
-
-    if (inQuotes) {
-      if (ch === '"' && next === '"') {
-        field += '"';
-        i++;
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        field += ch;
-      }
-    } else {
-      if (ch === '"' && field.length === 0) {
-        inQuotes = true;
-      } else if (ch === delimiter) {
-        row.push(field.trim());
-        field = "";
-      } else if (ch === "\r" && next === "\n") {
-        row.push(field.trim());
-        rows.push(row);
-        row = [];
-        field = "";
-        i++;
-      } else if (ch === "\n") {
-        row.push(field.trim());
-        rows.push(row);
-        row = [];
-        field = "";
-      } else {
-        field += ch;
-      }
-    }
-  }
-
-  if (field.length > 0 || row.length > 0) {
-    row.push(field.trim());
-    rows.push(row);
-  }
-
-  return rows.filter((r) => r.some((cell) => cell.trim().length > 0));
-}
-
-function guessCol(headers: string[], keywords: string[]): number {
-  return headers.findIndex((h) =>
-    keywords.some((k) => h.toLowerCase().includes(k))
-  );
-}
-
-function parseStatus(raw: string): "urgent" | "open" | "on_hold" | "closed" {
-  const s = raw.toLowerCase();
-  if (s.includes("gấp") || s.includes("urgent") || s.includes("hot")) return "urgent";
-  if (
-    s.includes("đóng") ||
-    s.includes("closed") ||
-    s.includes("hết") ||
-    s.includes("ngưng") ||
-    s.includes("đủ")
-  ) {
-    return "closed";
-  }
-  if (s.includes("tạm") || s.includes("hold") || s.includes("pause")) return "on_hold";
-  return "open";
-}
+const CATEGORY_META: Record<
+  SheetTabCategory,
+  { label: string; color: string }
+> = {
+  jd: {
+    label: "Danh sách JD",
+    color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+  },
+  guide: {
+    label: "Sổ tay & Mẫu gửi",
+    color: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300",
+  },
+  tracking: {
+    label: "Tracking (Bỏ qua)",
+    color: "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
+  },
+  ignore: {
+    label: "Bỏ qua",
+    color: "bg-slate-100 text-slate-500 dark:bg-zinc-800 dark:text-zinc-400",
+  },
+};
 
 export function JdSheetImportModal({
+  defaultSourceName = "Google Sheet nguồn ngoài",
+  defaultBlind = true,
+  workspaceName = "Workspace hiện tại",
   onClose,
   onImport,
 }: JdSheetImportModalProps) {
-  const [rawText, setRawText] = useState("");
-  const [sourceName, setSourceName] = useState("Google Sheet nguồn ngoài");
-  const [isBlind, setIsBlind] = useState(true);
-  const [headerRowIndex, setHeaderRowIndex] = useState(0);
+  const [inputMode, setInputMode] = useState<"excel" | "paste">("excel");
+  const [sourceName, setSourceName] = useState(defaultSourceName);
+  const [isBlind, setIsBlind] = useState(defaultBlind);
+  const [rawPaste, setRawPaste] = useState("");
+  const [parseError, setParseError] = useState<string | null>(null);
 
-  const allRows = useMemo(() => parseDelimitedText(rawText), [rawText]);
-  const safeHeaderIdx = Math.min(headerRowIndex, Math.max(0, allRows.length - 1));
-  const headers = allRows[safeHeaderIdx] ?? [];
-  const dataRows = allRows.slice(safeHeaderIdx + 1);
+  const [workbook, setWorkbook] = useState<ParsedWorkbookResult | null>(null);
+  const [tabCategories, setTabCategories] = useState<Record<string, SheetTabCategory>>({});
+  const [selectedJdKeys, setSelectedJdKeys] = useState<Record<string, boolean>>({});
+  const [onlyOpenFilter, setOnlyOpenFilter] = useState(true);
+  const [jdSearch, setJdSearch] = useState("");
+  const [saveGuideAndTemplates, setSaveGuideAndTemplates] = useState(true);
 
-  const [colMap, setColMap] = useState<{
-    title: number;
-    status: number;
-    domain: number;
-    industry: number;
-    location: number;
-    experience: number;
-    salary: number;
-    docUrl: number;
-    notes: number;
-  }>({
-    title: 0,
-    status: -1,
-    domain: -1,
-    industry: -1,
-    location: -1,
-    experience: -1,
-    salary: -1,
-    docUrl: -1,
-    notes: -1,
-  });
-
-  // Auto-detect columns when headers change
-  React.useEffect(() => {
-    if (headers.length === 0) return;
-    const guessedTitle = guessCol(headers, [
-      "vị trí",
-      "chức danh",
-      "position",
-      "title",
-      "job",
-      "tên",
-    ]);
-    setColMap({
-      title: guessedTitle >= 0 ? guessedTitle : 0,
-      status: guessCol(headers, ["trạng thái", "status", "tình trạng"]),
-      domain: guessCol(headers, ["lĩnh vực", "domain", "mảng", "phòng", "bộ phận"]),
-      industry: guessCol(headers, ["ngành", "industry"]),
-      location: guessCol(headers, ["địa điểm", "khu vực", "location", "nơi", "tỉnh"]),
-      experience: guessCol(headers, ["kinh nghiệm", "exp", "cấp bậc", "level"]),
-      salary: guessCol(headers, ["lương", "salary", "thu nhập", "budget", "range"]),
-      docUrl: guessCol(headers, ["link", "doc", "jd", "url"]),
-      notes: guessCol(headers, ["ghi chú", "mô tả", "note", "yêu cầu", "chi tiết"]),
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawText, safeHeaderIdx]);
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setHeaderRowIndex(0);
-      setRawText(String(reader.result ?? ""));
-    };
-    reader.readAsText(file, "utf-8");
+  const hydrateWorkbookState = (result: ParsedWorkbookResult) => {
+    setWorkbook(result);
+    const cats: Record<string, SheetTabCategory> = {};
+    const sel: Record<string, boolean> = {};
+    for (const tab of result.tabs) {
+      cats[tab.name] = tab.category;
+      for (const jd of tab.jds) {
+        sel[jd.key] = jd.selected;
+      }
+    }
+    setTabCategories(cats);
+    setSelectedJdKeys(sel);
   };
 
-  const validItems = useMemo(() => {
-    return dataRows
-      .map((r) => {
-        const title = r[colMap.title]?.trim();
-        if (!title) return null;
-        const fullRaw = headers
-          .map((h, idx) => (r[idx] ? `${h}: ${r[idx]}` : null))
-          .filter(Boolean)
-          .join("\n");
-        const docCell = colMap.docUrl >= 0 ? r[colMap.docUrl]?.trim() || null : null;
-        return {
-          title,
-          source_type: "external" as const,
-          source_name: sourceName.trim() || "Google Sheet nguồn ngoài",
-          is_blind: isBlind,
-          internal_company_name: null,
-          internal_notes: colMap.notes >= 0 ? r[colMap.notes] || null : null,
-          public_company_alias: null,
-          domain: colMap.domain >= 0 ? r[colMap.domain] || "" : "",
-          industry: colMap.industry >= 0 ? r[colMap.industry] || "" : "",
-          location: colMap.location >= 0 ? r[colMap.location] || "" : "",
-          experience_level:
-            colMap.experience >= 0 ? r[colMap.experience] || "" : "",
-          salary_range: colMap.salary >= 0 ? r[colMap.salary] || null : null,
-          status:
-            colMap.status >= 0 ? parseStatus(r[colMap.status] || "") : ("open" as const),
-          content_markdown:
-            colMap.notes >= 0 && r[colMap.notes] ? r[colMap.notes] : fullRaw,
-          sheet_raw_content: fullRaw,
-          google_doc_url: docCell && docCell.startsWith("http") ? docCell : null,
-          last_synced_at: null,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [dataRows, colMap, headers, sourceName, isBlind]);
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setParseError(null);
+    try {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".ods")) {
+        const buffer = await file.arrayBuffer();
+        const result = parseExcelWorkbook(buffer, file.name, sourceName, isBlind);
+        hydrateWorkbookState(result);
+      } else {
+        const text = await file.text();
+        const result = parsePastedSheetText(text, sourceName, isBlind);
+        hydrateWorkbookState({ ...result, fileName: file.name });
+      }
+    } catch {
+      setParseError(
+        "Không đọc được file này. Hãy tải từ Google Sheets bằng Tệp → Tải xuống → Microsoft Excel (.xlsx) hoặc .csv."
+      );
+    }
+    e.target.value = "";
+  };
 
-  const handleConfirm = () => {
-    if (validItems.length === 0) return;
-    onImport(validItems);
+  const handleParsePaste = () => {
+    setParseError(null);
+    if (!rawPaste.trim()) return;
+    const result = parsePastedSheetText(rawPaste, sourceName, isBlind);
+    hydrateWorkbookState(result);
+  };
+
+  const activeTabs = useMemo(() => {
+    if (!workbook) return [];
+    return workbook.tabs.map((t) => ({
+      ...t,
+      effectiveCategory: tabCategories[t.name] ?? t.category,
+    }));
+  }, [workbook, tabCategories]);
+
+  const allJdCandidates = useMemo(() => {
+    return activeTabs
+      .filter((t) => t.effectiveCategory === "jd")
+      .flatMap((t) => t.jds);
+  }, [activeTabs]);
+
+  const visibleJds = useMemo(() => {
+    return allJdCandidates.filter((jd) => {
+      if (onlyOpenFilter && jd.status !== "open" && jd.status !== "urgent") {
+        return false;
+      }
+      if (jdSearch.trim()) {
+        const q = jdSearch.toLowerCase();
+        const hay = `${jd.item.title} ${jd.item.internal_company_name ?? ""} ${jd.item.location} ${jd.tabName} ${jd.item.job_code ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allJdCandidates, onlyOpenFilter, jdSearch]);
+
+  const selectedJdsToImport = useMemo(
+    () => allJdCandidates.filter((jd) => selectedJdKeys[jd.key]),
+    [allJdCandidates, selectedJdKeys]
+  );
+
+  const guideSummary = useMemo(() => {
+    const guideTabs = activeTabs.filter((t) => t.effectiveCategory === "guide");
+    const playbookBlocks = guideTabs
+      .filter((t) => t.guideText.trim())
+      .map((t) => `=== ${t.name.toUpperCase()} ===\n${t.guideText}`);
+    const contacts = Array.from(
+      new Set(guideTabs.flatMap((t) => t.extractedContacts))
+    );
+    const templates = guideTabs.flatMap((t) => t.extractedTemplates);
+    return {
+      tabCount: guideTabs.length,
+      playbookText: playbookBlocks.join("\n\n") || null,
+      adminContact: contacts.join(" | ") || null,
+      templates,
+    };
+  }, [activeTabs]);
+
+  const stats = useMemo(() => {
+    const trackingCount = activeTabs.filter(
+      (t) => t.effectiveCategory === "tracking"
+    ).length;
+    const closedCount = allJdCandidates.filter(
+      (j) => j.status === "closed" || j.status === "on_hold"
+    ).length;
+    const emptySkipped = activeTabs.reduce((s, t) => s + t.skippedEmptyCount, 0);
+    return { trackingCount, closedCount, emptySkipped };
+  }, [activeTabs, allJdCandidates]);
+
+  const toggleAllVisible = (checked: boolean) => {
+    setSelectedJdKeys((prev) => {
+      const next = { ...prev };
+      for (const jd of visibleJds) {
+        next[jd.key] = checked;
+      }
+      return next;
+    });
+  };
+
+  const handleConfirmImport = () => {
+    const jds = selectedJdsToImport.map((c) => ({
+      ...c.item,
+      source_name: sourceName.trim() || c.item.source_name,
+      is_blind: isBlind || c.isBlindDetected,
+    }));
+
+    onImport({
+      jds,
+      playbook: saveGuideAndTemplates ? guideSummary.playbookText : null,
+      adminContact: saveGuideAndTemplates ? guideSummary.adminContact : null,
+      templates: saveGuideAndTemplates ? guideSummary.templates : [],
+    });
     onClose();
   };
 
-  const mappingFields: { key: keyof typeof colMap; label: string }[] = [
-    { key: "title", label: "Tiêu đề vị trí *" },
-    { key: "status", label: "Trạng thái (Gấp/Đóng)" },
-    { key: "domain", label: "Lĩnh vực" },
-    { key: "industry", label: "Ngành" },
-    { key: "location", label: "Địa điểm" },
-    { key: "experience", label: "Kinh nghiệm" },
-    { key: "salary", label: "Mức lương" },
-    { key: "docUrl", label: "Link Google Docs" },
-    { key: "notes", label: "Mô tả / Ghi chú" },
-  ];
+  const renderTabBadge = (tab: ParsedSheetTab & { effectiveCategory: SheetTabCategory }) => {
+    const meta = CATEGORY_META[tab.effectiveCategory];
+    return (
+      <div
+        key={tab.name}
+        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs"
+      >
+        <div className="min-w-0">
+          <div className="font-semibold text-slate-800 dark:text-zinc-100 truncate">
+            {tab.name}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+            {tab.reason}
+          </div>
+        </div>
+        <select
+          value={tab.effectiveCategory}
+          onChange={(e) => {
+            const nextCat = e.target.value as SheetTabCategory;
+            setTabCategories((prev) => ({ ...prev, [tab.name]: nextCat }));
+          }}
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border-0 cursor-pointer ${meta.color}`}
+        >
+          <option value="jd">🎯 Danh sách JD</option>
+          <option value="guide">📖 Sổ tay & Mẫu gửi</option>
+          <option value="tracking">📊 Tracking (Bỏ qua)</option>
+          <option value="ignore">🚫 Bỏ qua</option>
+        </select>
+      </div>
+    );
+  };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-[#111113] rounded-3xl border border-slate-200 dark:border-zinc-800 w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6 space-y-4">
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-4">
+      <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-800 p-5 space-y-4 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
-          <div className="flex items-center gap-2 font-bold text-base text-[#111111] dark:text-zinc-100">
-            <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
-            Đồng bộ thông minh từ Google Sheet (Hỗ trợ ô nhiều dòng • Chống trùng)
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+              <FileSpreadsheet className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-bold text-slate-900 dark:text-zinc-100">
+                Nhập & Phân loại File Google Sheet CTV Thông Minh
+              </h2>
+              <p className="text-xs text-slate-500">
+                Đích đến: <strong className="text-[#5B5CE6]">{workspaceName}</strong> — tự phân loại tab JD, Sổ tay, Mẫu gửi & bỏ qua bảng Tracking.
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="space-y-2 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-slate-600 dark:text-zinc-400">
-              Bôi đen bảng trong <strong>Google Sheet</strong> → <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">Ctrl+C</kbd> → dán vào ô dưới, hoặc tải file <code className="font-mono">.csv</code>:
-            </span>
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 dark:border-zinc-700 font-medium cursor-pointer hover:bg-slate-50 dark:hover:bg-zinc-800">
-              <Upload className="w-3.5 h-3.5" /> Tải file .CSV
+        {/* Source settings */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1">
+              Tên nguồn / Đối tác CTV
+            </label>
+            <input
+              value={sourceName}
+              onChange={(e) => setSourceName(e.target.value)}
+              placeholder="VD: CTV Trường Minh, CTV ViettrustHR..."
+              className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            />
+          </div>
+          <div className="flex items-end">
+            <label className="flex items-center gap-2 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 px-3 py-2.5 rounded-xl cursor-pointer w-full">
+              <input
+                type="checkbox"
+                checked={isBlind}
+                onChange={(e) => setIsBlind(e.target.checked)}
+                className="accent-purple-600"
+              />
+              Mặc định Ẩn danh (Blind JD) & khóa thông tin Hoa hồng vào nội bộ
+            </label>
+          </div>
+        </div>
+
+        {/* Input Mode Tabs */}
+        <div className="flex items-center gap-2 border-b border-slate-100 dark:border-zinc-800 pb-2">
+          <button
+            type="button"
+            onClick={() => setInputMode("excel")}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
+              inputMode === "excel"
+                ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
+                : "bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300"
+            }`}
+          >
+            1. Tải file Excel .xlsx (Khuyên dùng — đọc đủ mọi tab & link JD)
+          </button>
+          <button
+            type="button"
+            onClick={() => setInputMode("paste")}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
+              inputMode === "paste"
+                ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
+                : "bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300"
+            }`}
+          >
+            2. Dán nhanh 1 trang (Ctrl+V)
+          </button>
+        </div>
+
+        {inputMode === "excel" ? (
+          <div className="p-4 rounded-2xl border-2 border-dashed border-emerald-300 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-700 dark:text-zinc-300 space-y-1">
+              <div className="font-semibold text-emerald-800 dark:text-emerald-300">
+                Cách lấy file im lặng 100% từ Google Sheets (chỉ cần quyền Xem):
+              </div>
+              <div>
+                Mở Google Sheet của bên CTV → <strong>Tệp (File)</strong> →{" "}
+                <strong>Tải xuống (Download)</strong> →{" "}
+                <strong>Microsoft Excel (.xlsx)</strong> → thả vào đây.
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Tự động giữ nguyên <strong>Link Google Doc ẩn trong ô</strong>, tự tách <strong>Sổ tay & Mẫu gửi CV</strong>, tự loại bỏ dòng trống & bảng Tracking.
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer shrink-0">
+              <Upload className="w-4 h-4" />
+              Chọn file .xlsx / .csv
               <input
                 type="file"
-                accept=".csv,.tsv,.txt"
+                accept=".xlsx,.xls,.ods,.csv,.tsv,.txt"
                 onChange={handleFileUpload}
                 className="hidden"
               />
             </label>
           </div>
-
-          <textarea
-            rows={4}
-            value={rawText}
-            onChange={(e) => {
-              setHeaderRowIndex(0);
-              setRawText(e.target.value);
-            }}
-            placeholder={"Vị trí\tNgành\tĐịa điểm\tKinh nghiệm\tMức lương\tLink JD\nBackend Node.js\tFintech\tTP.HCM\t3 năm\t35tr\thttps://docs.google.com/..."}
-            className="w-full p-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-[#F7F8FA] dark:bg-zinc-900 font-mono text-xs"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div>
-            <label className="block text-slate-500 mb-1">Tên nguồn cho lô JD này</label>
-            <input
-              value={sourceName}
-              onChange={(e) => setSourceName(e.target.value)}
-              className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+        ) : (
+          <div className="space-y-2">
+            <textarea
+              rows={5}
+              value={rawPaste}
+              onChange={(e) => setRawPaste(e.target.value)}
+              placeholder="Bấm Ctrl+A → Ctrl+C trong 1 trang Google Sheet rồi dán vào đây..."
+              className="w-full p-3 text-xs font-mono rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900"
             />
-          </div>
-          <div>
-            <label className="block text-slate-500 mb-1">
-              Dòng chứa tiêu đề cột (nếu dòng 1 là tiêu đề bảng)
-            </label>
-            <select
-              value={safeHeaderIdx}
-              onChange={(e) => setHeaderRowIndex(Number(e.target.value))}
-              className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            <button
+              type="button"
+              onClick={handleParsePaste}
+              disabled={!rawPaste.trim()}
+              className="px-4 py-2 rounded-full bg-[#5B5CE6] hover:bg-[#4B4CD6] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
-              {allRows.slice(0, 5).map((r, idx) => (
-                <option key={idx} value={idx}>
-                  Dòng {idx + 1}: {r.slice(0, 3).join(" | ").slice(0, 45)}
-                </option>
-              ))}
-              {allRows.length === 0 && <option value={0}>Dòng 1</option>}
-            </select>
+              Phân tích dữ liệu vừa dán
+            </button>
           </div>
-          <label className="flex items-center gap-2 pt-4 font-medium text-purple-700 dark:text-purple-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isBlind}
-              onChange={(e) => setIsBlind(e.target.checked)}
-            />
-            Bật sẵn Ẩn danh (Blind JD)
-          </label>
-        </div>
+        )}
 
-        {headers.length > 0 && (
-          <div className="p-4 rounded-2xl bg-[#F7F8FA] dark:bg-zinc-900 space-y-3 text-xs">
-            <div className="font-semibold text-[#111111] dark:text-zinc-100">
-              Khớp cột dữ liệu (Đọc được {validItems.length} dòng JD hợp lệ):
+        {parseError && (
+          <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs font-medium">
+            {parseError}
+          </div>
+        )}
+
+        {/* Parsed Workbook Results */}
+        {workbook && (
+          <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-zinc-800">
+            {/* Summary banner */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs">
+              <div className="font-semibold text-slate-800 dark:text-zinc-100">
+                📄 {workbook.fileName} — {workbook.tabs.length} trang
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px]">
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">
+                  Đang chọn: {selectedJdsToImport.length} JD
+                </span>
+                {stats.closedCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
+                    Đã lọc {stats.closedCount} JD Đóng/Tạm dừng
+                  </span>
+                )}
+                {stats.emptySkipped > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">
+                    Bỏ {stats.emptySkipped} dòng trống
+                  </span>
+                )}
+                {stats.trackingCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium inline-flex items-center gap-1">
+                    <SkipForward className="w-3 h-3" /> Bỏ qua {stats.trackingCount} tab Tracking
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {mappingFields.map((f) => (
-                <div key={f.key}>
-                  <label className="block text-[11px] text-slate-500 mb-1">
-                    {f.label}
+
+            {/* Tab classifier grid */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                Phân loại các trang trong file (bạn có thể đổi lại nếu cần):
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+                {activeTabs.map(renderTabBadge)}
+              </div>
+            </div>
+
+            {/* Guide & Templates preview */}
+            {guideSummary.tabCount > 0 && (
+              <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-indigo-800 dark:text-indigo-200">
+                    <BookOpen className="w-4 h-4" />
+                    Đã nhận diện {guideSummary.tabCount} tab Hướng dẫn &{" "}
+                    {guideSummary.templates.length} mẫu gửi tin nhắn/mail theo yêu cầu bên CTV
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={saveGuideAndTemplates}
+                      onChange={(e) => setSaveGuideAndTemplates(e.target.checked)}
+                      className="accent-indigo-600"
+                    />
+                    Lưu vào Sổ tay & Mẫu gửi của {workspaceName}
                   </label>
-                  <select
-                    value={colMap[f.key]}
-                    onChange={(e) =>
-                      setColMap({ ...colMap, [f.key]: Number(e.target.value) })
-                    }
-                    className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950"
-                  >
-                    <option value={-1}>(Bỏ qua)</option>
-                    {headers.map((h, i) => (
-                      <option key={i} value={i}>
-                        Cột {i + 1}: {h.slice(0, 35)}
-                      </option>
+                </div>
+                {guideSummary.adminContact && (
+                  <div className="text-[11px] text-indigo-700 dark:text-indigo-300">
+                    <strong>Liên hệ Admin phát hiện được:</strong> {guideSummary.adminContact}
+                  </div>
+                )}
+                {guideSummary.templates.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {guideSummary.templates.map((t, i) => (
+                      <span
+                        key={i}
+                        className="text-[11px] px-2 py-0.5 rounded-full bg-white dark:bg-zinc-900 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 font-medium"
+                      >
+                        ✓ {t.name}
+                      </span>
                     ))}
-                  </select>
-                </div>
-              ))}
-            </div>
+                  </div>
+                )}
+              </div>
+            )}
 
-            {/* Live Preview of first 3 parsed JDs */}
-            {validItems.length > 0 && (
-              <div className="pt-2 border-t border-slate-200 dark:border-zinc-800 space-y-1.5">
-                <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                  Xem trước 3 dòng đầu tiên (kiểm tra khớp cột trước khi bấm Nhập):
+            {/* Selectable JD Preview Table */}
+            {allJdCandidates.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOnlyOpenFilter(true)}
+                      className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${
+                        onlyOpenFilter
+                          ? "bg-emerald-600 text-white"
+                          : "bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300"
+                      }`}
+                    >
+                      Chỉ JD Đang mở / Gấp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOnlyOpenFilter(false)}
+                      className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${
+                        !onlyOpenFilter
+                          ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
+                          : "bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300"
+                      }`}
+                    >
+                      Xem tất cả ({allJdCandidates.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleAllVisible(true)}
+                      className="text-xs font-semibold text-[#5B5CE6] hover:underline cursor-pointer"
+                    >
+                      Chọn hết ({visibleJds.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleAllVisible(false)}
+                      className="text-xs text-slate-500 hover:underline cursor-pointer"
+                    >
+                      Bỏ chọn hết
+                    </button>
+                  </div>
+                  <div className="relative w-full sm:w-56">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      value={jdSearch}
+                      onChange={(e) => setJdSearch(e.target.value)}
+                      placeholder="Lọc nhanh tên job, ngành..."
+                      className="w-full pl-8 pr-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                    />
+                  </div>
                 </div>
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
-                  <table className="w-full text-left text-[11px] border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-100 dark:border-zinc-800 text-slate-500">
-                        <th className="p-2">Vị trí</th>
-                        <th className="p-2">Ngành / Lĩnh vực</th>
-                        <th className="p-2">Địa điểm</th>
-                        <th className="p-2">Mức lương</th>
-                        <th className="p-2">Trạng thái</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
-                      {validItems.slice(0, 3).map((item, idx) => (
-                        <tr key={idx}>
-                          <td className="p-2 font-semibold">{item.title}</td>
-                          <td className="p-2">{item.industry || item.domain || "—"}</td>
-                          <td className="p-2">{item.location || "—"}</td>
-                          <td className="p-2">{item.salary_range || "—"}</td>
-                          <td className="p-2">{item.status}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+
+                <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800">
+                  {visibleJds.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500">
+                      Không có JD nào khớp bộ lọc. Thử bấm &quot;Xem tất cả&quot; để kiểm tra các job Đóng / Tạm dừng.
+                    </div>
+                  ) : (
+                    visibleJds.map((jd) => {
+                      const checked = !!selectedJdKeys[jd.key];
+                      return (
+                        <label
+                          key={jd.key}
+                          className={`flex items-start gap-2.5 p-2.5 text-xs cursor-pointer transition-colors ${
+                            checked
+                              ? "bg-emerald-50/40 dark:bg-emerald-950/20"
+                              : "hover:bg-slate-50 dark:hover:bg-zinc-900"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setSelectedJdKeys((prev) => ({
+                                ...prev,
+                                [jd.key]: e.target.checked,
+                              }))
+                            }
+                            className="mt-0.5 w-4 h-4 rounded accent-emerald-600"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                  jd.status === "urgent"
+                                    ? "bg-rose-100 text-rose-700"
+                                    : jd.status === "open"
+                                    ? "bg-emerald-100 text-emerald-700"
+                                    : jd.status === "on_hold"
+                                    ? "bg-amber-100 text-amber-700"
+                                    : "bg-slate-200 text-slate-600"
+                                }`}
+                              >
+                                {jd.rawStatusLabel}
+                              </span>
+                              {jd.item.industry && jd.item.industry !== "Chưa phân loại" && (
+                                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-medium">
+                                  {jd.item.industry}
+                                </span>
+                              )}
+                              <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                                {jd.item.title}
+                              </span>
+                              {jd.item.google_doc_url && (
+                                <span
+                                  title={jd.item.google_doc_url}
+                                  className="inline-flex items-center gap-0.5 text-[10px] text-emerald-600 font-medium"
+                                >
+                                  <Link2 className="w-3 h-3" /> Link JD
+                                </span>
+                              )}
+                              {jd.isBlindDetected && (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] text-purple-600 font-medium">
+                                  <EyeOff className="w-3 h-3" /> Ẩn danh
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                              {jd.item.internal_company_name
+                                ? `${jd.item.internal_company_name} • `
+                                : ""}
+                              {jd.item.location || "Chưa ghi địa điểm"}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
                 </div>
               </div>
             )}
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-100 dark:border-zinc-800">
           <button
             type="button"
             onClick={onClose}
@@ -378,11 +595,19 @@ export function JdSheetImportModal({
           </button>
           <button
             type="button"
-            disabled={validItems.length === 0}
-            onClick={handleConfirm}
-            className="px-5 py-2 rounded-full text-xs font-semibold bg-[#111111] dark:bg-[#6C63FF] text-white disabled:opacity-40 cursor-pointer"
+            disabled={
+              !workbook ||
+              (selectedJdsToImport.length === 0 &&
+                (!saveGuideAndTemplates || guideSummary.tabCount === 0))
+            }
+            onClick={handleConfirmImport}
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 cursor-pointer"
           >
-            Đồng bộ {validItems.length} JD vào Kho
+            <Check className="w-4 h-4" />
+            Lưu {selectedJdsToImport.length} JD
+            {saveGuideAndTemplates && guideSummary.tabCount > 0
+              ? ` + Sổ tay & ${guideSummary.templates.length} mẫu gửi`
+              : ""}
           </button>
         </div>
       </div>

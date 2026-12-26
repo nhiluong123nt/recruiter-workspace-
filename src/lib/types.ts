@@ -57,6 +57,23 @@ export type EventStatus = "scheduled" | "done" | "cancelled";
 
 export type WorkspaceKind = "company" | "ctv";
 
+export type CtvTemplateKind =
+  | "submit_cv"
+  | "interview_zalo"
+  | "interview_email"
+  | "result_cv"
+  | "result_interview"
+  | "other";
+
+export interface CtvSubmissionTemplate {
+  id: string;
+  name: string;
+  kind: CtvTemplateKind;
+  job_code_tag?: string | null;
+  channel?: string | null;
+  body: string;
+}
+
 export interface WorkspaceEntity {
   id: string;
   name: string;
@@ -65,6 +82,9 @@ export interface WorkspaceEntity {
   auto_blind: boolean;
   last_synced_at: string | null;
   profile?: RecruiterProfile;
+  playbook?: string | null;
+  admin_contact?: string | null;
+  submission_templates?: CtvSubmissionTemplate[];
 }
 
 export interface RecruiterProfile {
@@ -79,6 +99,7 @@ export interface RecruiterProfile {
 export interface JobDescription {
   id: string;
   workspace_id?: string;
+  job_code?: string | null;
   title: string;
   source_type: JdSourceType;
   source_name: string;

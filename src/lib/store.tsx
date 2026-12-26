@@ -16,6 +16,7 @@ import {
   SEED_REPLIES,
 } from "@/lib/seed";
 import type {
+  CtvSubmissionTemplate,
   CvEvaluation,
   CvFolder,
   InterviewEvent,
@@ -71,6 +72,14 @@ interface WorkspaceContextValue extends WorkspaceState {
   upsertJdsFromSheetRows: (
     items: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updated_at">[]
   ) => { added: number; updated: number };
+  mergeWorkspacePlaybookAndTemplates: (
+    workspaceId: string,
+    payload: {
+      playbook?: string | null;
+      adminContact?: string | null;
+      templates?: Omit<CtvSubmissionTemplate, "id">[];
+    }
+  ) => { addedTemplates: number };
   updateRecruiterProfile: (patch: Partial<RecruiterProfile>) => void;
   addDomain: (name: string) => void;
   addIndustry: (name: string) => void;
@@ -678,6 +687,45 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     return { added, updated };
   };
 
+  const mergeWorkspacePlaybookAndTemplates: WorkspaceContextValue["mergeWorkspacePlaybookAndTemplates"] = (
+    workspaceId,
+    payload
+  ) => {
+    let addedTemplates = 0;
+    setState((s) => ({
+      ...s,
+      workspaces: s.workspaces.map((w) => {
+        if (w.id !== workspaceId) return w;
+        const existing = w.submission_templates ?? [];
+        const existingNames = new Set(
+          existing.map((t) => t.name.trim().toLowerCase())
+        );
+        const nextTemplates = [...existing];
+        for (const tpl of payload.templates ?? []) {
+          const key = tpl.name.trim().toLowerCase();
+          if (existingNames.has(key)) continue;
+          existingNames.add(key);
+          nextTemplates.push({ ...tpl, id: makeId("tpl") });
+          addedTemplates += 1;
+        }
+        return {
+          ...w,
+          playbook:
+            payload.playbook !== undefined && payload.playbook !== null
+              ? payload.playbook
+              : w.playbook,
+          admin_contact:
+            payload.adminContact && payload.adminContact.trim()
+              ? payload.adminContact.trim()
+              : w.admin_contact,
+          submission_templates: nextTemplates,
+          last_synced_at: new Date().toISOString(),
+        };
+      }),
+    }));
+    return { addedTemplates };
+  };
+
   const nowIso = () => new Date().toISOString();
 
   const updateRecruiterProfile = (patch: Partial<RecruiterProfile>) =>
@@ -998,6 +1046,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         syncWorkspaceSheet,
         syncAllSheets,
         upsertJdsFromSheetRows,
+        mergeWorkspacePlaybookAndTemplates,
         updateRecruiterProfile,
         addDomain,
         addIndustry,

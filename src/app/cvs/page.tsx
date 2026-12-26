@@ -16,12 +16,14 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Send,
   Star,
   Trash2,
   UploadCloud,
   X,
   XCircle,
 } from "lucide-react";
+import { CvSubmitTemplateModal } from "@/components/CvSubmitTemplateModal";
 import { buildCvsCsv } from "@/lib/csv-export";
 import { useWorkspace } from "@/lib/store";
 import type { CvEvaluation, CvStage, CvVerdict } from "@/lib/types";
@@ -61,6 +63,7 @@ type TreeSelection =
 
 export default function CvsPage() {
   const {
+    workspaces,
     jds,
     folders,
     cvs,
@@ -125,6 +128,7 @@ export default function CvsPage() {
 
   // Edit / Inspect CV modal
   const [editingCv, setEditingCv] = useState<CvEvaluation | null>(null);
+  const [submittingCv, setSubmittingCv] = useState<CvEvaluation | null>(null);
 
   const jdMap = useMemo(
     () => new Map(activeJds.map((j) => [j.id, j])),
@@ -892,6 +896,14 @@ export default function CvsPage() {
                           </button>
                           <button
                             type="button"
+                            onClick={() => setSubmittingCv(cv)}
+                            className="inline-flex items-center p-1 rounded hover:bg-emerald-50 text-emerald-600 ml-1 cursor-pointer"
+                            title="Gửi UV theo mẫu yêu cầu của bên CTV"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               archiveCv(
                                 cv.id,
@@ -939,6 +951,13 @@ export default function CvsPage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSubmittingCv(editingCv)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" /> Gửi theo mẫu bên CTV
+                </button>
                 <button
                   type="button"
                   onClick={() => handleCopyCandidatePitch(editingCv)}
@@ -1443,6 +1462,22 @@ export default function CvsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {submittingCv && (
+        <CvSubmitTemplateModal
+          cv={submittingCv}
+          jd={jdMap.get(submittingCv.jd_id) ?? null}
+          workspace={
+            workspaces.find(
+              (w) =>
+                w.id ===
+                (submittingCv.workspace_id ||
+                  jdMap.get(submittingCv.jd_id)?.workspace_id)
+            ) ?? workspaces[0] ?? null
+          }
+          onClose={() => setSubmittingCv(null)}
+        />
       )}
     </div>
   );

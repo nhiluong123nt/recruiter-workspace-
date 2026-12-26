@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  BookOpen,
   Check,
   Copy,
   ExternalLink,
@@ -20,6 +21,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { CtvPlaybookModal } from "@/components/CtvPlaybookModal";
 import { JdSheetImportModal } from "@/components/JdSheetImportModal";
 import { SmartCombobox } from "@/components/SmartCombobox";
 import { useWorkspace } from "@/lib/store";
@@ -57,6 +59,7 @@ type ExtraFilterKey = "industry" | "location" | "experience" | "source_name";
 
 export default function JdsPage() {
   const {
+    workspaces,
     jds,
     domains,
     industries,
@@ -64,17 +67,25 @@ export default function JdsPage() {
     activeProfile: recruiterProfile,
     activeWorkspaceLabel,
     matchesActiveWorkspace,
+    getDefaultWorkspaceIdForNewItem,
+    updateWorkspace,
     updateRecruiterProfile,
     addDomain,
     addIndustry,
     addSource,
     addJd,
     upsertJdsFromSheetRows,
+    mergeWorkspacePlaybookAndTemplates,
     updateJd,
     softDeleteJd,
     softDeleteJds,
     purgeJds,
   } = useWorkspace();
+
+  const currentWorkspace = useMemo(() => {
+    const targetId = getDefaultWorkspaceIdForNewItem();
+    return workspaces.find((w) => w.id === targetId) ?? workspaces[0] ?? null;
+  }, [workspaces, getDefaultWorkspaceIdForNewItem]);
 
   const activeJds = useMemo(
     () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
@@ -107,6 +118,7 @@ export default function JdsPage() {
   const [stripSensitive, setStripSensitive] = useState(true);
   const [removedSensitive, setRemovedSensitive] = useState<string[]>([]);
   const [showSheetImport, setShowSheetImport] = useState(false);
+  const [showPlaybookModal, setShowPlaybookModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [copiedCleanJd, setCopiedCleanJd] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
@@ -445,6 +457,16 @@ export default function JdsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {currentWorkspace && (
+            <button
+              type="button"
+              onClick={() => setShowPlaybookModal(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#D8D6FF] bg-[#ECEBFF]/70 dark:bg-indigo-950/40 dark:border-indigo-800 hover:bg-[#ECEBFF] text-[#5B5CE6] dark:text-indigo-300 text-xs font-semibold cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4" />
+              Sổ tay & Mẫu gửi ({currentWorkspace.submission_templates?.length ?? 0})
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowProfileModal(true)}
@@ -1261,13 +1283,40 @@ export default function JdsPage() {
         </div>
       )}
 
+      {showPlaybookModal && currentWorkspace && (
+        <CtvPlaybookModal
+          workspace={currentWorkspace}
+          onClose={() => setShowPlaybookModal(false)}
+          onSaveWorkspace={(patch) => updateWorkspace(currentWorkspace.id, patch)}
+        />
+      )}
+
       {showSheetImport && (
         <JdSheetImportModal
+          defaultSourceName={currentWorkspace?.name || "Google Sheet nguồn ngoài"}
+          defaultBlind={currentWorkspace ? currentWorkspace.auto_blind : true}
+          workspaceName={currentWorkspace?.name || activeWorkspaceLabel}
           onClose={() => setShowSheetImport(false)}
-          onImport={(items) => {
-            const { added, updated } = upsertJdsFromSheetRows(items);
+          onImport={(payload) => {
+            const { added, updated } = upsertJdsFromSheetRows(payload.jds);
+            let tplCount = 0;
+            if (
+              currentWorkspace &&
+              (payload.playbook || payload.adminContact || payload.templates.length > 0)
+            ) {
+              const res = mergeWorkspacePlaybookAndTemplates(currentWorkspace.id, {
+                playbook: payload.playbook,
+                adminContact: payload.adminContact,
+                templates: payload.templates,
+              });
+              tplCount = res.addedTemplates;
+            }
             setFeedback(
-              `Đồng bộ thông minh xong cho [${activeWorkspaceLabel}]: +${added} job mới, cập nhật trạng thái ${updated} job cũ (giữ nguyên 100% các bản JD bạn đã sửa)!`
+              `Đã nhập xong cho [${currentWorkspace?.name || activeWorkspaceLabel}]: +${added} JD mới, cập nhật ${updated} JD cũ${
+                tplCount > 0 || payload.playbook
+                  ? ` • Đã lưu Sổ tay & +${tplCount} mẫu gửi theo yêu cầu bên này!`
+                  : "!"
+              }`
             );
           }}
         />
