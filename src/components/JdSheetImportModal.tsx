@@ -9,6 +9,7 @@ import {
   Link2,
   Search,
   SkipForward,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -78,9 +79,17 @@ export function JdSheetImportModal({
   const [onlyOpenFilter, setOnlyOpenFilter] = useState(true);
   const [jdSearch, setJdSearch] = useState("");
   const [saveGuideAndTemplates, setSaveGuideAndTemplates] = useState(true);
+  const [aiPlaybookLoading, setAiPlaybookLoading] = useState(false);
+  const [aiPlaybookOverride, setAiPlaybookOverride] = useState<{
+    playbookText: string | null;
+    adminContact: string | null;
+    applyInstruction: string | null;
+    templates: Omit<CtvSubmissionTemplate, "id">[];
+  } | null>(null);
 
   const hydrateWorkbookState = (result: ParsedWorkbookResult) => {
     setWorkbook(result);
+    setAiPlaybookOverride(null);
     const cats: Record<string, SheetTabCategory> = {};
     const sel: Record<string, boolean> = {};
     for (const tab of result.tabs) {
@@ -169,12 +178,54 @@ export function JdSheetImportModal({
     const templates = guideTabs.flatMap((t) => t.extractedTemplates);
     return {
       tabCount: guideTabs.length,
-      playbookText: playbookBlocks.join("\n\n") || null,
-      adminContact: contacts.join(" | ") || null,
-      applyInstruction,
-      templates,
+      playbookText:
+        aiPlaybookOverride?.playbookText ?? (playbookBlocks.join("\n\n") || null),
+      adminContact:
+        aiPlaybookOverride?.adminContact ?? (contacts.join(" | ") || null),
+      applyInstruction:
+        aiPlaybookOverride?.applyInstruction ?? applyInstruction,
+      templates:
+        aiPlaybookOverride && aiPlaybookOverride.templates.length > 0
+          ? aiPlaybookOverride.templates
+          : templates,
     };
-  }, [activeTabs]);
+  }, [activeTabs, aiPlaybookOverride]);
+
+  const handleAiParseGuide = async () => {
+    if (!guideSummary.playbookText?.trim()) return;
+    setAiPlaybookLoading(true);
+    setParseError(null);
+    try {
+      const res = await fetch("/api/ai/parse-playbook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rawText: guideSummary.playbookText,
+          workspaceName: sourceName.trim() || workspaceName,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Không thể gọi AI lúc này.");
+      const data = json.data as {
+        admin_contact?: string | null;
+        apply_instruction?: string | null;
+        summary_playbook?: string;
+        templates?: Omit<CtvSubmissionTemplate, "id">[];
+      };
+      setAiPlaybookOverride({
+        playbookText: data.summary_playbook || guideSummary.playbookText,
+        adminContact: data.admin_contact || guideSummary.adminContact,
+        applyInstruction: data.apply_instruction || guideSummary.applyInstruction,
+        templates: data.templates ?? [],
+      });
+    } catch (err) {
+      setParseError(
+        err instanceof Error ? err.message : "Lỗi gọi AI đọc quy định Sheet."
+      );
+    } finally {
+      setAiPlaybookLoading(false);
+    }
+  };
 
   const stats = useMemo(() => {
     const trackingCount = activeTabs.filter(
@@ -431,15 +482,30 @@ export function JdSheetImportModal({
                     Đã nhận diện {guideSummary.tabCount} tab Hướng dẫn &{" "}
                     {guideSummary.templates.length} mẫu gửi tin nhắn/mail theo yêu cầu bên CTV
                   </div>
-                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={saveGuideAndTemplates}
-                      onChange={(e) => setSaveGuideAndTemplates(e.target.checked)}
-                      className="accent-indigo-600"
-                    />
-                    Lưu vào Sổ tay & Mẫu gửi của {workspaceName}
-                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={aiPlaybookLoading}
+                      onClick={handleAiParseGuide}
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      {aiPlaybookLoading
+                        ? "AI đang đọc quy định..."
+                        : aiPlaybookOverride
+                        ? "✓ AI đã cấu hình xong"
+                        : "AI đọc quy định & tự tạo mẫu gửi"}
+                    </button>
+                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={saveGuideAndTemplates}
+                        onChange={(e) => setSaveGuideAndTemplates(e.target.checked)}
+                        className="accent-indigo-600"
+                      />
+                      Lưu vào Sổ tay & Mẫu gửi của {workspaceName}
+                    </label>
+                  </div>
                 </div>
                 {guideSummary.adminContact && (
                   <div className="text-[11px] text-indigo-700 dark:text-indigo-300">

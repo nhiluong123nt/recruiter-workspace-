@@ -2,6 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { sanitizeJdForPublic } from "@/lib/ai/blind-jd";
 import { cleanTextForSocialCopy } from "@/lib/text-clean";
 import type {
+  CtvSubmissionTemplate,
   CvVerdict,
   JobDescription,
   PostAngle,
@@ -530,4 +531,94 @@ Trả về ĐÚNG JSON:
   return safeJsonParse<{ title: string; body_template: string }>(
     response.text ?? "{}"
   );
+}
+
+export interface ParsedCtvPlaybookResult {
+  admin_contact: string | null;
+  apply_instruction: string | null;
+  summary_playbook: string;
+  templates: Omit<CtvSubmissionTemplate, "id">[];
+  demo_mode?: boolean;
+}
+
+export async function parseCtvPlaybookWithAi(
+  rawPlaybookText: string,
+  workspaceName: string
+): Promise<ParsedCtvPlaybookResult> {
+  const ai = getClient();
+  const trimmed = rawPlaybookText.trim().slice(0, 28_000);
+
+  if (!ai) {
+    return {
+      admin_contact: null,
+      apply_instruction:
+        "Vui lòng thêm GEMINI_API_KEY trên Vercel để AI tự đọc quy trình & sinh mẫu gửi theo yêu cầu của sheet này.",
+      summary_playbook: trimmed,
+      templates: [],
+      demo_mode: true,
+    };
+  }
+
+  const prompt = `Bạn là trợ lý tuyển dụng cao cấp cho Recruiter làm CTV với nhiều đối tác khác nhau.
+Hãy đọc toàn bộ nội dung Sổ tay / Hướng dẫn / FAQ từ Google Sheet của đối tác "${workspaceName}" bên dưới và trích xuất CHÍNH XÁC cấu hình làm việc + các mẫu gửi tin nhắn/email theo đúng yêu cầu của riêng đối tác này.
+
+QUY TẮC BẮT BUỘC:
+1. Chỉ dùng thông tin có thật trong văn bản, tuyệt đối không bịa SĐT, email, hay mức hoa hồng.
+2. Với mỗi mẫu gửi tin nhắn/email tìm thấy (hoặc tổng hợp từ yêu cầu thông tin ứng viên mà đối tác bắt buộc phải khai thác), hãy gắn SẴN các biến tự điền sau vào đúng vị trí tương ứng:
+   {{ten_ung_vien}}, {{diem_phu_hop}}, {{email}}, {{sdt}}, {{nam_sinh}}, {{muc_luong}}, {{kinh_nghiem}}, {{noi_o}}, {{vi_tri}}, {{ten_cong_ty}}, {{diem_manh}}, {{thoi_gian_nhan_viec}}, {{ngay_pv}}, {{dia_diem}}, {{lien_he}}
+3. KHÔNG dùng ký tự Markdown (*, **, ##) trong body mẫu gửi để khi copy dán sang Zalo/Email sạch 100%.
+4. Nếu đối tác có nhiều mẫu khác nhau (VD: theo mã job VT1/VT2/VT4, hoặc Phổ thông vs Văn phòng, hoặc Lịch PV Zalo, Thư mời PV Email, Báo kết quả CV/PV), hãy tách thành TỪNG mẫu riêng trong mảng "templates".
+5. "apply_instruction": tóm tắt ngắn gọn 1-3 dòng yêu cầu nộp hồ sơ / thông tin bắt buộc phải gửi khi ứng tuyển vào các job của đối tác này.
+
+Trả về ĐÚNG JSON:
+{
+  "admin_contact": "Zalo / SĐT / Email CC Admin hỗ trợ của đối tác này (hoặc null nếu không có)",
+  "apply_instruction": "Yêu cầu nộp hồ sơ ngắn gọn theo quy định riêng của đối tác này (hoặc null)",
+  "summary_playbook": "Tóm tắt Sổ tay gọn gàng gồm 4 mục: 1. Quy trình làm việc | 2. Hoa hồng & Thanh toán | 3. Quy định gửi CV & Lưu ý | 4. Liên hệ Admin (dùng gạch đầu dòng •, không dùng *, **, ##)",
+  "templates": [
+    {
+      "name": "Tên mẫu ngắn gọn, rõ ràng",
+      "kind": "submit_cv | interview_zalo | interview_email | result_cv | result_interview | other",
+      "job_code_tag": "Mã job / nhóm ngắn (VD: VT1, LĐPT, Văn phòng) hoặc null",
+      "channel": "Gửi qua Zalo/Email nào (kèm CC mail nếu có) hoặc null",
+      "body": "Nội dung mẫu đã gắn sẵn biến {{...}}"
+    }
+  ]
+}
+
+NỘI DUNG SHEET HƯỚNG DẪN CỦA "${workspaceName}":
+${trimmed}`;
+
+  const response = await ai.models.generateContent({
+    model: MODEL_NAME,
+    contents: prompt,
+    config: { responseMimeType: "application/json" },
+  });
+
+  const parsed = safeJsonParse<ParsedCtvPlaybookResult>(response.text ?? "{}");
+  const validKinds = new Set([
+    "submit_cv",
+    "interview_zalo",
+    "interview_email",
+    "result_cv",
+    "result_interview",
+    "other",
+  ]);
+
+  return {
+    admin_contact: parsed.admin_contact?.trim() || null,
+    apply_instruction: parsed.apply_instruction
+      ? cleanTextForSocialCopy(parsed.apply_instruction)
+      : null,
+    summary_playbook: cleanTextForSocialCopy(parsed.summary_playbook || trimmed),
+    templates: (parsed.templates ?? [])
+      .filter((t) => t && t.name && t.body)
+      .map((t) => ({
+        name: t.name.trim(),
+        kind: (validKinds.has(t.kind) ? t.kind : "submit_cv") as CtvSubmissionTemplate["kind"],
+        job_code_tag: t.job_code_tag?.trim() || null,
+        channel: t.channel?.trim() || null,
+        body: cleanTextForSocialCopy(t.body),
+      })),
+  };
 }

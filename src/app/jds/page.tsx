@@ -1571,6 +1571,11 @@ export default function JdsPage() {
           workspace={currentWorkspace}
           onClose={() => setShowPlaybookModal(false)}
           onSaveWorkspace={(patch) => updateWorkspace(currentWorkspace.id, patch)}
+          onSyncApplyInstruction={(instruction) => {
+            updateRecruiterProfile({ apply_instruction: instruction });
+            applyProfileToWorkspaceJds(currentWorkspace.id);
+            setForm((prev) => ({ ...prev, apply_instruction: instruction }));
+          }}
         />
       )}
 

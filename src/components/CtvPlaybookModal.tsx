@@ -26,12 +26,14 @@ interface CtvPlaybookModalProps {
   workspace: WorkspaceEntity;
   onClose: () => void;
   onSaveWorkspace: (patch: Partial<WorkspaceEntity>) => void;
+  onSyncApplyInstruction?: (instruction: string) => void;
 }
 
 export function CtvPlaybookModal({
   workspace,
   onClose,
   onSaveWorkspace,
+  onSyncApplyInstruction,
 }: CtvPlaybookModalProps) {
   const [tab, setTab] = useState<"templates" | "playbook">("templates");
   const [playbook, setPlaybook] = useState(workspace.playbook ?? "");
@@ -39,6 +41,7 @@ export function CtvPlaybookModal({
   const [templates, setTemplates] = useState<CtvSubmissionTemplate[]>(
     workspace.submission_templates ?? []
   );
+  const [aiLoading, setAiLoading] = useState(false);
 
   // Editing / adding template
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -136,6 +139,79 @@ export function CtvPlaybookModal({
     setNotice("Đã lưu Sổ tay & Liên hệ Admin!");
   };
 
+  const handleAiReadPlaybook = async () => {
+    if (!playbook.trim()) {
+      setNotice("Chưa có nội dung Sổ tay. Hãy nhập file Excel của bên này hoặc dán hướng dẫn vào tab Sổ tay trước nhé!");
+      setTab("playbook");
+      return;
+    }
+    setAiLoading(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/ai/parse-playbook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rawText: playbook,
+          workspaceName: workspace.name,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Không thể gọi AI lúc này.");
+      const data = json.data as {
+        admin_contact?: string | null;
+        apply_instruction?: string | null;
+        summary_playbook?: string;
+        templates?: Omit<CtvSubmissionTemplate, "id">[];
+        demo_mode?: boolean;
+      };
+
+      const nextTemplates = [...templates];
+      let addedCount = 0;
+      for (const tpl of data.templates ?? []) {
+        const key = tpl.name.trim().toLowerCase();
+        const idx = nextTemplates.findIndex(
+          (t) => t.name.trim().toLowerCase() === key
+        );
+        if (idx >= 0) {
+          nextTemplates[idx] = { ...nextTemplates[idx], ...tpl };
+        } else {
+          nextTemplates.push({
+            ...tpl,
+            id: `tpl-ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          });
+          addedCount += 1;
+        }
+      }
+
+      const nextContact = data.admin_contact || adminContact;
+      const nextPlaybook = data.summary_playbook || playbook;
+      setTemplates(nextTemplates);
+      setAdminContact(nextContact);
+      setPlaybook(nextPlaybook);
+
+      onSaveWorkspace({
+        playbook: nextPlaybook,
+        admin_contact: nextContact || null,
+        submission_templates: nextTemplates,
+      });
+      if (data.apply_instruction && onSyncApplyInstruction) {
+        onSyncApplyInstruction(data.apply_instruction);
+      }
+
+      setTab("templates");
+      setNotice(
+        data.demo_mode
+          ? "Chưa cấu hình GEMINI_API_KEY trên Vercel nên AI đang ở chế độ Demo."
+          : `AI đã đọc xong Sheet của [${workspace.name}]: tự tạo/cập nhật ${data.templates?.length ?? 0} mẫu gửi (+${addedCount} mới) và đồng bộ Yêu cầu gửi hồ sơ riêng cho bên này!`
+      );
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Lỗi gọi AI đọc Sổ tay.");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
   const handleCopy = async (tpl: CtvSubmissionTemplate) => {
     await navigator.clipboard.writeText(tpl.body);
     setCopiedId(tpl.id);
@@ -192,16 +268,28 @@ export function CtvPlaybookModal({
               Sổ tay Quy trình & Hoa hồng
             </button>
           </div>
-          {tab === "templates" && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleLoadPresets}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#ECEBFF] text-[#5B5CE6] hover:bg-[#6C63FF] hover:text-white transition-colors cursor-pointer"
+              disabled={aiLoading}
+              onClick={handleAiReadPlaybook}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Nạp bộ mẫu chuẩn CTV
+              {aiLoading
+                ? "AI đang đọc Sheet & tạo mẫu..."
+                : "AI đọc Sổ tay → Tự tạo Cấu hình & Mẫu gửi"}
             </button>
-          )}
+            {tab === "templates" && (
+              <button
+                type="button"
+                onClick={handleLoadPresets}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#ECEBFF] text-[#5B5CE6] hover:bg-[#6C63FF] hover:text-white transition-colors cursor-pointer"
+              >
+                Nạp bộ mẫu chuẩn
+              </button>
+            )}
+          </div>
         </div>
 
         {notice && (
