@@ -82,8 +82,11 @@ interface WorkspaceContextValue extends WorkspaceState {
   addJd: (jd: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updated_at">) => JobDescription;
   updateJd: (id: string, patch: Partial<JobDescription>) => void;
   softDeleteJd: (id: string) => void;
+  softDeleteJds: (ids: string[]) => void;
   restoreJd: (id: string) => void;
   purgeJd: (id: string) => void;
+  purgeJds: (ids: string[]) => void;
+  purgeAllTrash: () => void;
   // Folder CRUD
   addFolder: (name: string, jd_id: string | null, color?: string) => CvFolder;
   updateFolder: (id: string, patch: Partial<CvFolder>) => void;
@@ -741,9 +744,37 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       ),
     }));
   const softDeleteJd = (id: string) => updateJd(id, { deleted_at: nowIso() });
+  const softDeleteJds = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const ts = nowIso();
+    setState((s) => ({
+      ...s,
+      jds: s.jds.map((j) =>
+        idSet.has(j.id) ? { ...j, deleted_at: ts, updated_at: ts } : j
+      ),
+    }));
+  };
   const restoreJd = (id: string) => updateJd(id, { deleted_at: null });
   const purgeJd = (id: string) =>
     setState((s) => ({ ...s, jds: s.jds.filter((j) => j.id !== id) }));
+  const purgeJds = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    setState((s) => ({
+      ...s,
+      jds: s.jds.filter((j) => !idSet.has(j.id)),
+    }));
+  };
+  const purgeAllTrash = () =>
+    setState((s) => ({
+      ...s,
+      jds: s.jds.filter((j) => !j.deleted_at),
+      folders: s.folders.filter((f) => !f.deleted_at),
+      cvs: s.cvs.filter((c) => !c.deleted_at),
+      posts: s.posts.filter((p) => !p.deleted_at),
+      replies: s.replies.filter((r) => !r.deleted_at),
+    }));
 
   // Folder actions
   const addFolder: WorkspaceContextValue["addFolder"] = (
@@ -977,8 +1008,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         addJd,
         updateJd,
         softDeleteJd,
+        softDeleteJds,
         restoreJd,
         purgeJd,
+        purgeJds,
+        purgeAllTrash,
         addFolder,
         updateFolder,
         softDeleteFolder,

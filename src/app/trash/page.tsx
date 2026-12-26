@@ -21,6 +21,7 @@ export default function TrashPage() {
     purgePost,
     restoreReply,
     purgeReply,
+    purgeAllTrash,
   } = useWorkspace();
 
   const trashedItems = [
@@ -78,13 +79,32 @@ export default function TrashPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-          Thùng rác an toàn
-        </h1>
-        <p className="text-sm text-slate-500 dark:text-zinc-400">
-          Mọi mục đã xóa được giữ tạm tại đây để khôi phục nếu bấm nhầm, hoặc xóa vĩnh viễn khi bạn chắc chắn.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
+            Thùng rác an toàn
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-zinc-400">
+            Mọi mục đã xóa được giữ tạm tại đây để khôi phục nếu bấm nhầm, hoặc xóa vĩnh viễn khi bạn chắc chắn.
+          </p>
+        </div>
+        {trashedItems.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              if (
+                window.confirm(
+                  `Xóa vĩnh viễn toàn bộ ${trashedItems.length} mục trong Thùng rác? Thao tác này không thể khôi phục.`
+                )
+              ) {
+                purgeAllTrash();
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Dọn sạch Thùng rác ({trashedItems.length})
+          </button>
+        )}
       </div>
 
       {trashedItems.length === 0 ? (

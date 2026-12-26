@@ -72,6 +72,8 @@ export default function JdsPage() {
     upsertJdsFromSheetRows,
     updateJd,
     softDeleteJd,
+    softDeleteJds,
+    purgeJds,
   } = useWorkspace();
 
   const activeJds = useMemo(
@@ -109,6 +111,7 @@ export default function JdsPage() {
   const [copiedCleanJd, setCopiedCleanJd] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
 
   const selectedJd = useMemo(
     () => activeJds.find((j) => j.id === selectedId) ?? null,
@@ -153,6 +156,66 @@ export default function JdsPage() {
     expFilter,
     search,
   ]);
+
+  const visibleCheckedIds = useMemo(() => {
+    const visibleSet = new Set(filteredJds.map((j) => j.id));
+    return checkedIds.filter((id) => visibleSet.has(id));
+  }, [checkedIds, filteredJds]);
+
+  const allVisibleChecked =
+    filteredJds.length > 0 && visibleCheckedIds.length === filteredJds.length;
+
+  const toggleCheckAllVisible = () => {
+    if (allVisibleChecked) {
+      setCheckedIds([]);
+    } else {
+      setCheckedIds(filteredJds.map((j) => j.id));
+    }
+  };
+
+  const toggleCheckOne = (id: string) => {
+    setCheckedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkSoftDelete = () => {
+    if (visibleCheckedIds.length === 0) return;
+    if (
+      !window.confirm(
+        `Chuyển ${visibleCheckedIds.length} JD đã chọn vào Thùng rác? (Bạn vẫn có thể khôi phục trong mục Thùng rác)`
+      )
+    ) {
+      return;
+    }
+    softDeleteJds(visibleCheckedIds);
+    if (selectedId && visibleCheckedIds.includes(selectedId)) {
+      setSelectedId(null);
+      setIsCreating(true);
+      setForm(EMPTY_JD);
+    }
+    setCheckedIds([]);
+    setFeedback(`Đã chuyển ${visibleCheckedIds.length} JD vào Thùng rác.`);
+  };
+
+  const handleBulkPurge = () => {
+    if (visibleCheckedIds.length === 0) return;
+    if (
+      !window.confirm(
+        `XÓA VĨNH VIỄN ${visibleCheckedIds.length} JD đã chọn? Thao tác này không thể khôi phục.`
+      )
+    ) {
+      return;
+    }
+    purgeJds(visibleCheckedIds);
+    if (selectedId && visibleCheckedIds.includes(selectedId)) {
+      setSelectedId(null);
+      setIsCreating(true);
+      setForm(EMPTY_JD);
+    }
+    setCheckedIds([]);
+    setFeedback(`Đã xóa vĩnh viễn ${visibleCheckedIds.length} JD.`);
+  };
 
   const hasActiveFilter =
     search !== "" ||
@@ -560,6 +623,43 @@ export default function JdsPage() {
       {/* Split view */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-4 space-y-2.5 max-h-[75vh] overflow-y-auto pr-1">
+          {filteredJds.length > 0 && (
+            <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-white/95 dark:bg-[#111113]/95 backdrop-blur border border-slate-200 dark:border-zinc-800">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={allVisibleChecked}
+                  onChange={toggleCheckAllVisible}
+                  className="w-4 h-4 rounded accent-[#5B5CE6] cursor-pointer"
+                />
+                <span>
+                  {allVisibleChecked
+                    ? `Bỏ chọn tất cả (${filteredJds.length})`
+                    : `Chọn tất cả (${filteredJds.length})`}
+                </span>
+              </label>
+
+              {visibleCheckedIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleBulkSoftDelete}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" /> Thùng rác ({visibleCheckedIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBulkPurge}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" /> Xóa hẳn ({visibleCheckedIds.length})
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {filteredJds.length === 0 ? (
             <div className="p-6 text-center rounded-xl border border-dashed border-slate-300 dark:border-zinc-700 text-sm text-slate-500">
               Không tìm thấy JD phù hợp bộ lọc.
@@ -567,55 +667,75 @@ export default function JdsPage() {
           ) : (
             filteredJds.map((jd) => {
               const active = !isCreating && selectedId === jd.id;
+              const isChecked = visibleCheckedIds.includes(jd.id);
               return (
-                <button
+                <div
                   key={jd.id}
-                  type="button"
                   onClick={() => openExisting(jd)}
-                  className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
-                    active
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openExisting(jd);
+                    }
+                  }}
+                  className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-2.5 ${
+                    isChecked
+                      ? "bg-rose-50/50 border-rose-300 dark:bg-rose-950/20 dark:border-rose-800"
+                      : active
                       ? "bg-blue-50/70 border-blue-400 dark:bg-blue-950/30 dark:border-blue-700"
                       : "bg-white dark:bg-[#111113] border-slate-200 dark:border-zinc-800 hover:border-slate-300"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="font-semibold text-sm text-slate-900 dark:text-zinc-100">
-                      {jd.title}
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => toggleCheckOne(jd.id)}
+                    aria-label={`Chọn JD ${jd.title}`}
+                    className="mt-0.5 w-4 h-4 shrink-0 rounded accent-[#5B5CE6] cursor-pointer"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-semibold text-sm text-slate-900 dark:text-zinc-100 break-words">
+                        {jd.title}
+                      </div>
+                      <div className="flex flex-wrap gap-1 justify-end">
+                        {jd.is_new_from_sheet && (
+                          <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">
+                            Mới từ Sheet
+                          </span>
+                        )}
+                        {jd.is_edited_by_me && jd.sheet_row_key && (
+                          <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-semibold">
+                            Bản đã sửa
+                          </span>
+                        )}
+                        {jd.is_blind && (
+                          <span className="shrink-0 inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
+                            <EyeOff className="w-3 h-3" /> Ẩn danh
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1 justify-end">
-                      {jd.is_new_from_sheet && (
-                        <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">
-                          Mới từ Sheet
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                      <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                        {jd.source_name}
+                      </span>
+                      {jd.industry && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">
+                          {jd.industry}
                         </span>
                       )}
-                      {jd.is_edited_by_me && jd.sheet_row_key && (
-                        <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-semibold">
-                          Bản đã sửa
-                        </span>
-                      )}
-                      {jd.is_blind && (
-                        <span className="shrink-0 inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
-                          <EyeOff className="w-3 h-3" /> Ẩn danh
+                      {jd.location && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">
+                          {jd.location}
                         </span>
                       )}
                     </div>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
-                    <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                      {jd.source_name}
-                    </span>
-                    {jd.industry && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">
-                        {jd.industry}
-                      </span>
-                    )}
-                    {jd.location && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800">
-                        {jd.location}
-                      </span>
-                    )}
-                  </div>
-                </button>
+                </div>
               );
             })
           )}
