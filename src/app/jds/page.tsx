@@ -69,6 +69,7 @@ export default function JdsPage() {
     addIndustry,
     addSource,
     addJd,
+    upsertJdsFromSheetRows,
     updateJd,
     softDeleteJd,
   } = useWorkspace();
@@ -1144,13 +1145,10 @@ export default function JdsPage() {
         <JdSheetImportModal
           onClose={() => setShowSheetImport(false)}
           onImport={(items) => {
-            items.forEach((item) => {
-              if (item.domain) addDomain(item.domain);
-              if (item.industry) addIndustry(item.industry);
-              if (item.source_name) addSource(item.source_name);
-              addJd(item);
-            });
-            setFeedback(`Đã nhập thành công ${items.length} JD từ Google Sheet vào Kho!`);
+            const { added, updated } = upsertJdsFromSheetRows(items);
+            setFeedback(
+              `Đồng bộ thông minh xong cho [${activeWorkspaceLabel}]: +${added} job mới, cập nhật trạng thái ${updated} job cũ (giữ nguyên 100% các bản JD bạn đã sửa)!`
+            );
           }}
         />
       )}

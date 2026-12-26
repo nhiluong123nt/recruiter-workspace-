@@ -68,6 +68,9 @@ interface WorkspaceContextValue extends WorkspaceState {
   syncNotice: string | null;
   syncWorkspaceSheet: (workspaceId: string) => Promise<{ added: number; updated: number; error?: string }>;
   syncAllSheets: () => Promise<void>;
+  upsertJdsFromSheetRows: (
+    items: Omit<JobDescription, "id" | "deleted_at" | "created_at" | "updated_at">[]
+  ) => { added: number; updated: number };
   updateRecruiterProfile: (patch: Partial<RecruiterProfile>) => void;
   addDomain: (name: string) => void;
   addIndustry: (name: string) => void;
@@ -578,6 +581,100 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const upsertJdsFromSheetRows: WorkspaceContextValue["upsertJdsFromSheetRows"] = (
+    items
+  ) => {
+    const targetWsId = getDefaultWorkspaceIdForNewItem();
+    const ws = state.workspaces.find((w) => w.id === targetWsId);
+    const profile = ws?.kind === "ctv" ? state.ctvProfile : state.recruiterProfile;
+    const syncedAt = new Date().toISOString();
+    let added = 0;
+    let updated = 0;
+
+    setState((s) => {
+      const nextJds = [...s.jds];
+      const nextDomains = [...s.domains];
+      const nextIndustries = [...s.industries];
+      const nextSources = [...s.sources];
+
+      for (const item of items) {
+        if (item.domain && !nextDomains.includes(item.domain)) {
+          nextDomains.push(item.domain);
+        }
+        if (item.industry && !nextIndustries.includes(item.industry)) {
+          nextIndustries.push(item.industry);
+        }
+        if (item.source_name && !nextSources.includes(item.source_name)) {
+          nextSources.push(item.source_name);
+        }
+
+        const rowKey = item.title.trim().toLowerCase().replace(/\s+/g, " ");
+        const existingIdx = nextJds.findIndex(
+          (j) =>
+            !j.deleted_at &&
+            (j.workspace_id || "ws-company") === targetWsId &&
+            ((j.sheet_row_key && j.sheet_row_key === rowKey) ||
+              j.title.trim().toLowerCase().replace(/\s+/g, " ") === rowKey)
+        );
+
+        if (existingIdx >= 0) {
+          const cur = nextJds[existingIdx];
+          nextJds[existingIdx] = {
+            ...cur,
+            status: item.status || cur.status,
+            sheet_row_key: rowKey,
+            sheet_raw_content: item.sheet_raw_content || item.content_markdown,
+            google_doc_url: item.google_doc_url || cur.google_doc_url,
+            last_synced_at: syncedAt,
+            updated_at: syncedAt,
+            ...(cur.is_edited_by_me
+              ? {}
+              : {
+                  domain: item.domain || cur.domain,
+                  industry: item.industry || cur.industry,
+                  location: item.location || cur.location,
+                  experience_level: item.experience_level || cur.experience_level,
+                  salary_range: item.salary_range ?? cur.salary_range,
+                  content_markdown: item.content_markdown || cur.content_markdown,
+                }),
+          };
+          updated += 1;
+        } else {
+          nextJds.unshift({
+            ...item,
+            id: makeId("jd"),
+            workspace_id: targetWsId,
+            source_type: ws?.kind === "company" ? "internal" : "external",
+            source_name: item.source_name || ws?.name || "Google Sheet nguồn ngoài",
+            is_blind: item.is_blind ?? (ws?.auto_blind ?? true),
+            working_hours: item.working_hours || profile.default_working_hours,
+            benefits: item.benefits || profile.default_benefits,
+            apply_instruction: item.apply_instruction || profile.apply_instruction,
+            sheet_row_key: rowKey,
+            sheet_raw_content: item.sheet_raw_content || item.content_markdown,
+            is_edited_by_me: false,
+            is_new_from_sheet: true,
+            last_synced_at: syncedAt,
+            deleted_at: null,
+            created_at: syncedAt,
+            updated_at: syncedAt,
+          });
+          added += 1;
+        }
+      }
+
+      return {
+        ...s,
+        jds: nextJds,
+        domains: nextDomains,
+        industries: nextIndustries,
+        sources: nextSources,
+      };
+    });
+
+    return { added, updated };
+  };
+
   const nowIso = () => new Date().toISOString();
 
   const updateRecruiterProfile = (patch: Partial<RecruiterProfile>) =>
@@ -869,6 +966,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         syncNotice,
         syncWorkspaceSheet,
         syncAllSheets,
+        upsertJdsFromSheetRows,
         updateRecruiterProfile,
         addDomain,
         addIndustry,

@@ -61,6 +61,7 @@ export function JdSheetImportModal({
 
   const [colMap, setColMap] = useState<{
     title: number;
+    status: number;
     domain: number;
     industry: number;
     location: number;
@@ -70,6 +71,7 @@ export function JdSheetImportModal({
     notes: number;
   }>({
     title: 0,
+    status: -1,
     domain: -1,
     industry: -1,
     location: -1,
@@ -87,6 +89,7 @@ export function JdSheetImportModal({
         0,
         guessCol(headers, ["vị trí", "position", "title", "job", "tên"])
       ),
+      status: guessCol(headers, ["trạng thái", "status", "tình trạng"]),
       domain: guessCol(headers, ["lĩnh vực", "domain", "mảng", "phòng"]),
       industry: guessCol(headers, ["ngành", "industry", "lĩnh vực"]),
       location: guessCol(headers, ["địa điểm", "khu vực", "location", "nơi"]),
@@ -97,6 +100,14 @@ export function JdSheetImportModal({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawText]);
+
+  const parseStatus = (raw: string): "urgent" | "open" | "on_hold" | "closed" => {
+    const s = raw.toLowerCase();
+    if (s.includes("gấp") || s.includes("urgent") || s.includes("hot")) return "urgent";
+    if (s.includes("đóng") || s.includes("closed") || s.includes("hết") || s.includes("ngưng") || s.includes("đủ")) return "closed";
+    if (s.includes("tạm") || s.includes("hold") || s.includes("pause")) return "on_hold";
+    return "open";
+  };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -125,11 +136,19 @@ export function JdSheetImportModal({
           experience_level:
             colMap.experience >= 0 ? r[colMap.experience] || "" : "",
           salary_range: colMap.salary >= 0 ? r[colMap.salary] || null : null,
-          status: "open" as const,
+          status:
+            colMap.status >= 0 ? parseStatus(r[colMap.status] || "") : ("open" as const),
           content_markdown:
             colMap.notes >= 0 && r[colMap.notes]
               ? r[colMap.notes]
-              : `JD nhập từ ${sourceName}.`,
+              : headers
+                  .map((h, idx) => (r[idx] ? `${h}: ${r[idx]}` : null))
+                  .filter(Boolean)
+                  .join("\n"),
+          sheet_raw_content: headers
+            .map((h, idx) => (r[idx] ? `${h}: ${r[idx]}` : null))
+            .filter(Boolean)
+            .join("\n"),
           google_doc_url: colMap.docUrl >= 0 ? r[colMap.docUrl] || null : null,
           last_synced_at: null,
         };
@@ -143,6 +162,7 @@ export function JdSheetImportModal({
 
   const mappingFields: { key: keyof typeof colMap; label: string }[] = [
     { key: "title", label: "Tiêu đề vị trí *" },
+    { key: "status", label: "Trạng thái (Gấp/Đóng)" },
     { key: "domain", label: "Lĩnh vực" },
     { key: "industry", label: "Ngành" },
     { key: "location", label: "Địa điểm" },
@@ -158,7 +178,7 @@ export function JdSheetImportModal({
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
           <div className="flex items-center gap-2 font-bold text-base text-[#111111] dark:text-zinc-100">
             <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
-            Nhập hàng loạt JD từ Google Sheet / CSV
+            Đồng bộ thông minh từ Google Sheet (Chỉ cần quyền Xem — chống trùng)
           </div>
           <button
             type="button"
