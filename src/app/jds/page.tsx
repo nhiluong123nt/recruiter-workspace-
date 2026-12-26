@@ -29,7 +29,6 @@ import { JdSheetImportModal } from "@/components/JdSheetImportModal";
 import { SmartCombobox } from "@/components/SmartCombobox";
 import {
   buildCleanJdText,
-  buildShortJdAttachmentMessage,
   DEFAULT_JD_SECTION_ORDER,
   exportCleanJdPdf,
   exportCleanJdWord,
@@ -350,17 +349,9 @@ export default function JdsPage() {
     await navigator.clipboard.writeText(text);
     setCopiedCleanJd(true);
     setFeedback(
-      "Đã copy Bản JD đầy đủ theo đúng thứ tự mục & mẫu yêu cầu (kèm link Doc nếu có, đã ẩn thông tin nội bộ)!"
+      "Đã copy JD gọn chuẩn (Tên công ty, Địa chỉ, Link JD, Thời gian làm việc & Cách ứng tuyển Email/Zalo)!"
     );
     setTimeout(() => setCopiedCleanJd(false), 1800);
-  };
-
-  const handleCopyShortJd = async () => {
-    const text = buildShortJdAttachmentMessage(form, recruiterProfile);
-    await navigator.clipboard.writeText(text);
-    setFeedback(
-      "Đã copy tin nhắn ngắn gọn kèm link Doc / gợi ý xem file PDF đính kèm — dán gửi ứng viên ngay!"
-    );
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -945,14 +936,6 @@ export default function JdsPage() {
                     <Copy className="w-3.5 h-3.5" /> Copy JD gửi ứng viên
                   </>
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyShortJd}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 cursor-pointer"
-                title="Copy tin nhắn ngắn gọn để gửi kèm file PDF/Word hoặc Link Doc"
-              >
-                <Copy className="w-3.5 h-3.5" /> Tin ngắn kèm file/link
               </button>
               <button
                 type="button"

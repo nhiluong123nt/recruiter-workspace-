@@ -94,65 +94,31 @@ export function buildCleanJdText(
   const companyLine = getPublicCompany(jd, profile);
   const headerPrefix =
     profile.jd_header_prefix?.trim() || "THÔNG TIN TUYỂN DỤNG:";
-  const order =
-    profile.jd_section_order && profile.jd_section_order.length > 0
-      ? profile.jd_section_order
-      : DEFAULT_JD_SECTION_ORDER;
-  const hidden = new Set(profile.jd_hidden_sections ?? []);
+  const workingHoursClean = jd.working_hours?.trim()
+    ? cleanTextForSocialCopy(jd.working_hours)
+    : profile.default_working_hours?.trim() || "";
+  const applyLines = buildApplyChannelsLines(jd, profile);
 
-  const sections: Record<JdOutputSectionKey, string | null> = {
-    header_info: [
-      `${headerPrefix} ${jd.title || "Vị trí tuyển dụng"}`,
-      `• Đơn vị: ${companyLine}`,
-      jd.location ? `• Địa điểm làm việc: ${jd.location}` : null,
-      jd.experience_level ? `• Kinh nghiệm: ${jd.experience_level}` : null,
-      jd.salary_range ? `• Mức lương: ${jd.salary_range}` : null,
-      includeDocLink && jd.google_doc_url?.trim()
-        ? `• Link JD chi tiết: ${jd.google_doc_url.trim()}`
-        : null,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-    responsibilities: jd.content_markdown?.trim()
-      ? `MÔ TẢ CÔNG VIỆC & YÊU CẦU:\n${cleanTextForSocialCopy(jd.content_markdown)}`
-      : null,
-    requirements: null,
-    working_hours: jd.working_hours?.trim()
-      ? `THỜI GIAN LÀM VIỆC:\n${cleanTextForSocialCopy(jd.working_hours)}`
-      : null,
-    benefits: jd.benefits?.trim()
-      ? `ĐÃI NGỘ & PHÚC LỢI:\n${cleanTextForSocialCopy(jd.benefits)}`
-      : null,
-    apply_info: buildApplyChannelsLines(jd, profile).join("\n"),
-  };
+  const lines = [
+    `${headerPrefix} ${jd.title || "Vị trí tuyển dụng"}`,
+    `• Tên công ty: ${companyLine}`,
+    jd.location ? `• Địa chỉ: ${jd.location}` : null,
+    includeDocLink && jd.google_doc_url?.trim()
+      ? `• Link JD: ${jd.google_doc_url.trim()}`
+      : "• Link JD: (Xem file PDF / Word đính kèm)",
+    workingHoursClean ? `• Thời gian làm việc: ${workingHoursClean}` : null,
+    "",
+    ...applyLines,
+  ].filter((x): x is string => x !== null);
 
-  return order
-    .filter((k) => !hidden.has(k))
-    .map((k) => sections[k])
-    .filter((b): b is string => Boolean(b && b.trim()))
-    .join("\n\n");
+  return lines.join("\n");
 }
 
 export function buildShortJdAttachmentMessage(
   jd: JdExportInput,
   profile: RecruiterProfile
 ): string {
-  const companyLine = getPublicCompany(jd, profile);
-  const hasLink = Boolean(jd.google_doc_url?.trim());
-  const applyLines = buildApplyChannelsLines(jd, profile);
-  return [
-    `Chào bạn, mình gửi bạn thông tin tuyển dụng vị trí ${jd.title || "đang mở"} (${companyLine}):`,
-    jd.location ? `• Địa điểm: ${jd.location}` : null,
-    jd.salary_range ? `• Thu nhập: ${jd.salary_range}` : null,
-    jd.experience_level ? `• Yêu cầu kinh nghiệm: ${jd.experience_level}` : null,
-    hasLink
-      ? `• Link JD chi tiết: ${jd.google_doc_url!.trim()}`
-      : "• Chi tiết công việc & quyền lợi bạn xem trong file JD (PDF/Word) mình đính kèm bên dưới nhé.",
-    "",
-    ...applyLines,
-  ]
-    .filter((x) => x !== null)
-    .join("\n");
+  return buildCleanJdText(jd, profile, true);
 }
 
 function buildCleanJdHtmlDocument(
