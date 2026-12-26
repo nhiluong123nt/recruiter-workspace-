@@ -177,7 +177,12 @@ function splitLocationAndInternalNotes(rawLocation: string): {
     }
   }
 
-  let cleanLocation = publicLines.join(" | ").replace(/\s+/g, " ").trim();
+  let cleanLocation = publicLines
+    .join(" ")
+    .replace(/\s+,/g, ",")
+    .replace(/,\s*,/g, ",")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!cleanLocation && lines[0]) {
     cleanLocation = lines[0]
       .replace(/^[-•*\s]*địa điểm(?: phỏng vấn(?: và làm việc)?)?\s*:\s*/i, "")
@@ -185,8 +190,8 @@ function splitLocationAndInternalNotes(rawLocation: string): {
       .replace(/https?:\/\/\S+/gi, "")
       .trim();
   }
-  if (cleanLocation.length > 110) {
-    cleanLocation = `${cleanLocation.slice(0, 107).replace(/\s+\S*$/, "")}...`;
+  if (cleanLocation.length > 220) {
+    cleanLocation = `${cleanLocation.slice(0, 217).replace(/\s+\S*$/, "")}...`;
   }
 
   return {
