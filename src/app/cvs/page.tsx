@@ -137,6 +137,8 @@ export default function CvsPage() {
   const [editingCv, setEditingCv] = useState<CvEvaluation | null>(null);
   const [submittingCv, setSubmittingCv] = useState<CvEvaluation | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [timelineInput, setTimelineInput] = useState("");
+  const [crossJdId, setCrossJdId] = useState("");
   const [qaName, setQaName] = useState("");
   const [qaBirthYear, setQaBirthYear] = useState("");
   const [qaPhone, setQaPhone] = useState("");
@@ -172,14 +174,17 @@ export default function CvsPage() {
 
     const cleanPhone = qaPhone.replace(/\D/g, "");
     if (cleanPhone.length >= 9) {
-      const dup = activeCvs.find(
+      const dup = cvs.find(
         (c) =>
+          !c.deleted_at &&
           c.candidate_phone &&
           c.candidate_phone.replace(/\D/g, "") === cleanPhone
       );
       if (dup) {
+        const dupWs = workspaces.find((w) => w.id === dup.workspace_id)?.name;
+        const dupJd = jds.find((j) => j.id === dup.jd_id)?.title;
         setDuplicateAlert(
-          `Cảnh báo trùng SĐT: "${qaName.trim()}" (${qaPhone}) trùng với hồ sơ "${dup.candidate_name || dup.cv_file_name}" đã lưu trước đó!`
+          `Cảnh báo trùng SĐT: "${qaName.trim()}" (${qaPhone}) trùng với hồ sơ "${dup.candidate_name || dup.cv_file_name}"${dupWs ? ` (${dupWs}` : ""}${dupJd ? ` — ${dupJd})` : dupWs ? ")" : ""}!`
         );
       }
     }
@@ -229,6 +234,106 @@ export default function CvsPage() {
     () => new Map(activeJds.map((j) => [j.id, j])),
     [activeJds]
   );
+
+  // Live duplicate detector across ALL CTV workspaces (including archived CVs)
+  const findDuplicateMatches = (
+    phone?: string | null,
+    email?: string | null,
+    excludeId?: string
+  ) => {
+    const cleanPhone = (phone || "").replace(/\D/g, "");
+    const cleanEmail = (email || "").trim().toLowerCase();
+    if (cleanPhone.length < 9 && !cleanEmail) return [];
+    return cvs.filter((c) => {
+      if (c.deleted_at || (excludeId && c.id === excludeId)) return false;
+      const pMatch =
+        cleanPhone.length >= 9 &&
+        (c.candidate_phone || "").replace(/\D/g, "") === cleanPhone;
+      const eMatch =
+        Boolean(cleanEmail) &&
+        (c.candidate_email || "").trim().toLowerCase() === cleanEmail;
+      return pMatch || eMatch;
+    });
+  };
+
+  const quickAddDuplicates = useMemo(
+    () => findDuplicateMatches(qaPhone, null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [qaPhone, cvs]
+  );
+
+  const editingDuplicates = useMemo(
+    () =>
+      editingCv
+        ? findDuplicateMatches(
+            editingCv.candidate_phone,
+            editingCv.candidate_email,
+            editingCv.id
+          )
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editingCv?.id, editingCv?.candidate_phone, editingCv?.candidate_email, cvs]
+  );
+
+  const handleAppendTimeline = (text: string) => {
+    if (!editingCv || !text.trim()) return;
+    const entry = {
+      id: `act-${Date.now().toString(36)}`,
+      at: new Date().toISOString(),
+      text: text.trim(),
+    };
+    const nextLog = [entry, ...(editingCv.activity_log ?? [])];
+    const updated = { ...editingCv, activity_log: nextLog };
+    setEditingCv(updated);
+    updateCv(editingCv.id, { activity_log: nextLog });
+    setTimelineInput("");
+  };
+
+  const handleCrossSubmitToJd = () => {
+    if (!editingCv || !crossJdId) return;
+    const targetJd = jds.find((j) => j.id === crossJdId && !j.deleted_at);
+    if (!targetJd) return;
+    const sourceJdTitle =
+      jds.find((j) => j.id === editingCv.jd_id)?.title || "JD cũ";
+    const cloned = addCv({
+      workspace_id: targetJd.workspace_id,
+      jd_id: targetJd.id,
+      folder_id: null,
+      candidate_name: editingCv.candidate_name,
+      birth_year: editingCv.birth_year,
+      age: editingCv.age,
+      candidate_phone: editingCv.candidate_phone,
+      candidate_email: editingCv.candidate_email,
+      social_link: editingCv.social_link,
+      living_location: editingCv.living_location,
+      expected_salary: editingCv.expected_salary,
+      candidate_source: editingCv.candidate_source,
+      experience_summary: editingCv.experience_summary,
+      cv_file_name: editingCv.cv_file_name,
+      verdict: "review",
+      match_score: editingCv.match_score,
+      matched_criteria: editingCv.matched_criteria,
+      missing_criteria: editingCv.missing_criteria,
+      red_flags: editingCv.red_flags,
+      summary: editingCv.summary,
+      suggested_questions: editingCv.suggested_questions,
+      stage: "new",
+      recruiter_notes: editingCv.recruiter_notes,
+      activity_log: [
+        {
+          id: `act-${Date.now().toString(36)}`,
+          at: new Date().toISOString(),
+          text: `Đẩy hồ sơ từ "${sourceJdTitle}" sang "${targetJd.title}"`,
+        },
+        ...(editingCv.activity_log ?? []),
+      ],
+    });
+    setCrossJdId("");
+    setEditingCv(cloned);
+    setUploadMsg(
+      `Đã đẩy ứng viên "${cloned.candidate_name || cloned.cv_file_name}" sang JD "${targetJd.title}"!`
+    );
+  };
   const folderMap = useMemo(
     () => new Map(activeFolders.map((f) => [f.id, f.name])),
     [activeFolders]
@@ -1618,6 +1723,129 @@ export default function CvsPage() {
               </div>
             </div>
 
+            {/* Duplicate Conflict Warning across all CTV partners */}
+            {editingDuplicates.length > 0 && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs space-y-1">
+                <div className="font-bold text-rose-700 dark:text-rose-300">
+                  ⚠ Cảnh báo trùng SĐT / Email (Chống gửi đúp mất hoa hồng):
+                </div>
+                {editingDuplicates.slice(0, 3).map((d) => {
+                  const dWs = workspaces.find((w) => w.id === d.workspace_id)?.name;
+                  const dJd = jds.find((j) => j.id === d.jd_id)?.title;
+                  return (
+                    <div key={d.id} className="text-[11px] text-rose-800 dark:text-rose-200">
+                      • Đã có trong <strong>{dWs || "Đối tác"}</strong> — {dJd || "JD"} ({STAGE_LABEL[d.stage]}
+                      {d.submitted_to_partner_at
+                        ? `, gửi đối tác ${new Date(d.submitted_to_partner_at).toLocaleDateString("vi-VN")}`
+                        : ""}
+                      )
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* 1-Click Cross-Submit to another JD */}
+            <div className="p-3 rounded-xl bg-sky-50/70 dark:bg-sky-950/20 border border-sky-200/80 dark:border-sky-900/60 space-y-2 text-xs">
+              <div className="font-semibold text-sky-900 dark:text-sky-200">
+                Đẩy ứng viên này sang JD khác (1-click, không cần nhập lại)
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={crossJdId}
+                  onChange={(e) => setCrossJdId(e.target.value)}
+                  className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                >
+                  <option value="">-- Chọn JD muốn đẩy ứng viên sang --</option>
+                  {jds
+                    .filter((j) => !j.deleted_at && j.status !== "closed" && j.id !== editingCv.jd_id)
+                    .map((j) => {
+                      const wsName = workspaces.find((w) => w.id === j.workspace_id)?.name;
+                      return (
+                        <option key={j.id} value={j.id}>
+                          {wsName ? `[${wsName}] ` : ""}{j.title}
+                        </option>
+                      );
+                    })}
+                </select>
+                <button
+                  type="button"
+                  disabled={!crossJdId}
+                  onClick={handleCrossSubmitToJd}
+                  className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  Đẩy sang JD này
+                </button>
+              </div>
+            </div>
+
+            {/* Candidate Activity Timeline */}
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 space-y-2.5 text-xs">
+              <div className="font-semibold text-slate-800 dark:text-zinc-200">
+                Nhật ký chăm sóc ứng viên (Timeline)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "Đã gọi sơ vấn",
+                  "Đã gửi JD qua Zalo",
+                  "Đã gửi CV cho đối tác",
+                  "Đã hẹn phỏng vấn",
+                  "Đã nhắc lịch đi PV",
+                ].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => handleAppendTimeline(chip)}
+                    className="text-[11px] px-2.5 py-1 rounded-full bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:border-[#6C63FF] hover:text-[#5B5CE6] cursor-pointer"
+                  >
+                    + {chip}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={timelineInput}
+                  onChange={(e) => setTimelineInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAppendTimeline(timelineInput);
+                    }
+                  }}
+                  placeholder="Ghi thêm nhật ký tương tác (nhấn Enter để lưu)..."
+                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-950"
+                />
+                <button
+                  type="button"
+                  disabled={!timelineInput.trim()}
+                  onClick={() => handleAppendTimeline(timelineInput)}
+                  className="px-3 py-1.5 rounded-lg bg-[#111111] dark:bg-[#6C63FF] text-white font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  Ghi log
+                </button>
+              </div>
+              {(editingCv.activity_log ?? []).length > 0 && (
+                <div className="space-y-1.5 max-h-32 overflow-y-auto pt-1">
+                  {(editingCv.activity_log ?? []).map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-start justify-between gap-2 text-[11px] bg-white dark:bg-zinc-950 px-2.5 py-1.5 rounded-lg border border-slate-100 dark:border-zinc-800"
+                    >
+                      <span className="text-slate-700 dark:text-zinc-200">{item.text}</span>
+                      <span className="text-slate-400 shrink-0">
+                        {new Date(item.at).toLocaleString("vi-VN", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div>
               <label className="block text-xs text-slate-500 mb-1">Ghi chú cá nhân</label>
               <textarea
@@ -1726,6 +1954,13 @@ export default function CvsPage() {
                   placeholder="VD: 0912345678"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
                 />
+                {quickAddDuplicates.length > 0 && (
+                  <div className="mt-1.5 p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 text-[11px] text-rose-700 dark:text-rose-300 font-medium">
+                    ⚠ Trùng SĐT với {quickAddDuplicates.length} hồ sơ đã lưu (
+                    {workspaces.find((w) => w.id === quickAddDuplicates[0].workspace_id)?.name || "CTV"} —{" "}
+                    {jds.find((j) => j.id === quickAddDuplicates[0].jd_id)?.title || "JD"}). Kiểm tra kỹ tránh gửi trùng mất hoa hồng!
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
@@ -1829,8 +2064,19 @@ export default function CvsPage() {
           }
           onMarkSubmitted={() => {
             const now = new Date().toISOString();
+            const targetJdTitle =
+              jds.find((j) => j.id === submittingCv.jd_id)?.title || "JD";
+            const nextLog = [
+              {
+                id: `act-${Date.now().toString(36)}`,
+                at: now,
+                text: `Đã gửi hồ sơ cho đối tác (${targetJdTitle})`,
+              },
+              ...(submittingCv.activity_log ?? []),
+            ];
             const patch = {
               submitted_to_partner_at: now,
+              activity_log: nextLog,
               commission_status:
                 !submittingCv.commission_status ||
                 submittingCv.commission_status === "none"

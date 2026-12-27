@@ -219,6 +219,7 @@ export interface CvEvaluation {
   warranty_end_date?: string | null;
   commission_paid_at?: string | null;
   interview_scorecard?: InterviewScorecard | null;
+  activity_log?: { id: string; at: string; text: string }[];
   recruiter_notes: string | null;
   archived_at?: string | null;
   archive_reason?: string | null;
