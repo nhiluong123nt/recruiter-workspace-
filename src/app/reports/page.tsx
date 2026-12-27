@@ -1,7 +1,17 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { BarChart3, CheckCircle2, Clock, Coins, Download, UserCheck } from "lucide-react";
+import {
+  BarChart3,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Coins,
+  Download,
+  Printer,
+  UserCheck,
+} from "lucide-react";
 import { buildCvsCsv } from "@/lib/csv-export";
 import { useWorkspace } from "@/lib/store";
 
@@ -27,8 +37,29 @@ export default function ReportsPage() {
     updateCv,
   } = useWorkspace();
   const currentYear = new Date().getFullYear();
+  const [periodMode, setPeriodMode] = useState<"year" | "quarter" | "month" | "week">("year");
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
-  const [selectedMonth, setSelectedMonth] = useState<number>(0); // 0 = Tất cả tháng, 1..12 = Tháng 1..12
+  const [selectedQuarter, setSelectedQuarter] = useState<number>(
+    Math.floor(new Date().getMonth() / 3) + 1
+  );
+  const [selectedMonth, setSelectedMonth] = useState<number>(
+    new Date().getMonth() + 1
+  );
+  const [weekOffset, setWeekOffset] = useState<number>(0);
+
+  const weekRange = useMemo(() => {
+    const now = new Date();
+    const day = now.getDay();
+    const diff = (day === 0 ? -6 : 1) - day + weekOffset * 7;
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    end.setHours(23, 59, 59, 999);
+    const fmt = (d: Date) =>
+      `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+    return { start, end, label: `${fmt(start)} – ${fmt(end)}/${end.getFullYear()}` };
+  }, [weekOffset]);
 
   const activeJds = useMemo(
     () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
@@ -46,17 +77,35 @@ export default function ReportsPage() {
     [activeJds]
   );
 
-  // Filter CVs by Workspace + Year + Month (1..12)
+  // Filter CVs by Workspace + Period (Week / Month / Quarter / Year)
   const scopedCvs = useMemo(() => {
     return cvs.filter((c) => {
       if (c.deleted_at) return false;
       if (!matchesActiveWorkspace(c.workspace_id)) return false;
       const dt = new Date(c.created_at);
+      if (Number.isNaN(dt.getTime())) return false;
+      if (periodMode === "week") {
+        return dt >= weekRange.start && dt <= weekRange.end;
+      }
       if (dt.getFullYear() !== selectedYear) return false;
-      if (selectedMonth !== 0 && dt.getMonth() + 1 !== selectedMonth) return false;
+      if (periodMode === "quarter") {
+        const q = Math.floor(dt.getMonth() / 3) + 1;
+        return q === selectedQuarter;
+      }
+      if (periodMode === "month") {
+        return dt.getMonth() + 1 === selectedMonth;
+      }
       return true;
     });
-  }, [cvs, selectedYear, selectedMonth, matchesActiveWorkspace]);
+  }, [
+    cvs,
+    periodMode,
+    weekRange,
+    selectedYear,
+    selectedQuarter,
+    selectedMonth,
+    matchesActiveWorkspace,
+  ]);
 
   // Comprehensive Recruitment Ratios
   const stats = useMemo(() => {
@@ -228,6 +277,13 @@ export default function ReportsPage() {
           </select>
           <button
             type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white dark:bg-[#111113] border border-slate-200 dark:border-zinc-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" /> In / PDF
+          </button>
+          <button
+            type="button"
             onClick={handleExportReport}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#6C63FF] hover:bg-[#5B5CE6] text-white text-xs font-medium cursor-pointer"
           >
@@ -236,33 +292,127 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      {/* Month 1 - 12 Selector Pills */}
-      <div className="p-3 rounded-2xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          onClick={() => setSelectedMonth(0)}
-          className={`px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer ${
-            selectedMonth === 0
-              ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
-              : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300"
-          }`}
-        >
-          Cả năm {selectedYear}
-        </button>
-        {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-          <button
-            key={m}
-            type="button"
-            onClick={() => setSelectedMonth(m)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer ${
-              selectedMonth === m
-                ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
-                : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300"
-            }`}
-          >
-            Tháng {m}
-          </button>
-        ))}
+      {/* Period Selector: Week / Month / Quarter / Year */}
+      <div className="p-3 rounded-2xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { id: "week", label: "Theo Tuần" },
+              { id: "month", label: "Theo Tháng" },
+              { id: "quarter", label: "Theo Quý" },
+              { id: "year", label: `Cả năm ${selectedYear}` },
+            ] as const
+          ).map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              onClick={() => setPeriodMode(mode.id)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
+                periodMode === mode.id
+                  ? "bg-[#111111] text-white dark:bg-[#6C63FF]"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300"
+              }`}
+            >
+              {mode.label}
+            </button>
+          ))}
+
+          {periodMode === "week" && (
+            <div className="inline-flex items-center gap-1.5 ml-2">
+              <button
+                type="button"
+                onClick={() => setWeekOffset((w) => w - 1)}
+                className="p-1.5 rounded-full border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-3 py-1 rounded-full bg-[#ECEBFF] text-[#5B5CE6] text-xs font-semibold">
+                {weekOffset === 0 ? "Tuần này" : `Tuần ${weekOffset > 0 ? `+${weekOffset}` : weekOffset}`} · {weekRange.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => setWeekOffset((w) => w + 1)}
+                className="p-1.5 rounded-full border border-slate-200 dark:border-zinc-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {periodMode === "quarter" && (
+            <div className="flex flex-wrap gap-1.5 ml-2">
+              {[1, 2, 3, 4].map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => setSelectedQuarter(q)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${
+                    selectedQuarter === q
+                      ? "bg-[#6C63FF] text-white"
+                      : "bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300"
+                  }`}
+                >
+                  Quý {q} (T{q * 3 - 2}–T{q * 3})
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {periodMode === "month" && (
+          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100 dark:border-zinc-800">
+            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setSelectedMonth(m)}
+                className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer ${
+                  selectedMonth === m
+                    ? "bg-[#6C63FF] text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300"
+                }`}
+              >
+                Tháng {m}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Conversion Funnel */}
+      <div className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-5 space-y-2.5">
+        <div className="text-sm font-bold text-[#111111] dark:text-zinc-100">
+          Phễu chuyển đổi tuyển dụng
+        </div>
+        {[
+          { label: "Tổng CV", count: stats.total, base: stats.total, color: "bg-[#3B2F7F]" },
+          { label: "Đạt sơ loại", count: stats.passCv, base: stats.total, color: "bg-[#5B5CE6]" },
+          { label: "Đi phỏng vấn", count: stats.attendedInterview, base: stats.passCv || stats.total, color: "bg-sky-600" },
+          { label: "Gửi Offer", count: stats.offerSent, base: stats.attendedInterview || stats.total, color: "bg-amber-600" },
+          { label: "Nhận việc (OB)", count: stats.onboarded, base: stats.offerSent || stats.total, color: "bg-emerald-600" },
+        ].map((step) => {
+          const w =
+            stats.total > 0
+              ? Math.max(step.count > 0 ? 8 : 2, Math.round((step.count / stats.total) * 100))
+              : 2;
+          const rate = step.base > 0 ? ((step.count / step.base) * 100).toFixed(1) : "0.0";
+          return (
+            <div key={step.label} className="grid grid-cols-[115px_1fr_95px] items-center gap-3 text-xs">
+              <span className="font-semibold text-slate-600 dark:text-zinc-300">{step.label}</span>
+              <div className="h-6 rounded-lg bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-lg ${step.color} text-white font-bold flex items-center px-2`}
+                  style={{ width: `${w}%` }}
+                >
+                  {step.count > 0 ? step.count : ""}
+                </div>
+              </div>
+              <div className="text-right font-bold tabular-nums">
+                {step.count} <span className="text-slate-400 font-normal">({rate}%)</span>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* 4 Core Ratio Groups */}
