@@ -278,18 +278,13 @@ export function fillCtvTemplate(
     };
   }
 ): string {
-  const { cv, jd, workspace, templateKind, custom } = ctx;
-  // Blind JD Guard: Chỉ hiện tên công ty thật khi gửi nội bộ cho Admin CTV (submit_cv).
-  // Khi gửi cho ứng viên (interview/result), nếu JD đang bật Ẩn danh thì dùng tên hiển thị công khai!
-  const isCandidateFacing = templateKind && templateKind !== "submit_cv";
-  const isBlindExternal = jd?.source_type === "external" && jd?.is_blind;
+  const { cv, jd, workspace, custom } = ctx;
+  // Gửi trực tiếp 1-1 cho ứng viên hoặc Admin CTV: luôn hiện tên công ty thật nếu có
   const company =
-    isCandidateFacing && isBlindExternal
-      ? jd?.public_company_alias?.trim() || "Doanh nghiệp đối tác"
-      : jd?.internal_company_name?.trim() ||
-        jd?.public_company_alias?.trim() ||
-        workspace?.name ||
-        "[Tên công ty]";
+    jd?.internal_company_name?.trim() ||
+    jd?.public_company_alias?.trim() ||
+    workspace?.name ||
+    "[Tên công ty]";
   const strengths =
     cv.matched_criteria.length > 0
       ? cv.matched_criteria.slice(0, 3).join("; ")

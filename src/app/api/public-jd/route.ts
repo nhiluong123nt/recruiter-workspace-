@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
-import { sanitizeJdForPublic } from "@/lib/ai/blind-jd";
 import { requireOwnerApi } from "@/lib/security/server-guard";
 import { cleanTextForSocialCopy } from "@/lib/text-clean";
 import type {
@@ -102,7 +101,11 @@ export async function POST(req: Request) {
 
     const jd = body.jd;
     const profile = body.profile;
-    const safe = sanitizeJdForPublic(jd);
+    const companyDisplay =
+      jd.internal_company_name?.trim() ||
+      jd.public_company_alias?.trim() ||
+      profile.recruiter_name?.trim() ||
+      "Doanh nghiệp tuyển dụng";
 
     const rawHours = jd.working_hours?.trim()
       ? cleanTextForSocialCopy(jd.working_hours)
@@ -119,14 +122,15 @@ export async function POST(req: Request) {
         : profile.apply_instruction?.trim() || "";
     const finalApply = (jd.apply_instruction?.trim() || defaultApplyByCat).trim();
 
+    // Link JD gửi riêng 1-1 cho ứng viên: hiện tên công ty thật, tuyệt đối KHÔNG lưu internal_notes / hoa hồng CTV
     const payload: PublicJdSnapshot = {
-      title: safe.title,
-      company_display: safe.company_display,
-      location: safe.location,
-      salary_range: safe.salary_range,
-      experience_level: safe.experience_level,
+      title: jd.title.trim(),
+      company_display: companyDisplay,
+      location: jd.location?.trim() || "",
+      salary_range: jd.salary_range?.trim() || "Thỏa thuận cạnh tranh",
+      experience_level: jd.experience_level?.trim() || "",
       working_hours: workingHoursClean,
-      content_markdown: cleanTextForSocialCopy(safe.content_markdown || ""),
+      content_markdown: cleanTextForSocialCopy(jd.content_markdown || ""),
       benefits: jd.benefits?.trim() ? cleanTextForSocialCopy(jd.benefits) : "",
       apply_instruction: finalApply,
       recruiter_name: profile.recruiter_name?.trim() || "Bộ phận Tuyển dụng",
@@ -150,7 +154,7 @@ export async function POST(req: Request) {
       jd.public_share_slug && /^[a-z0-9-]{4,64}$/.test(jd.public_share_slug)
         ? jd.public_share_slug
         : null;
-    const slug = existingSlug || makePublicSlug(safe.title);
+    const slug = existingSlug || makePublicSlug(jd.title);
 
     const { error } = await supabase.from("public_jds").upsert(
       {

@@ -41,10 +41,9 @@ function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function getPublicCompany(jd: JdExportInput, profile: RecruiterProfile): string {
-  if (jd.source_type === "external" && jd.is_blind) {
-    return jd.public_company_alias?.trim() || "Doanh nghiệp đối tác";
-  }
+function getDirectSendCompany(jd: JdExportInput, profile: RecruiterProfile): string {
+  // Khi gửi trực tiếp 1-1 cho ứng viên (Copy JD / PDF / Word), luôn hiện tên công ty thật nếu có.
+  // Chế độ ẩn danh (Blind JD) chỉ áp dụng khi đăng bài công khai MXH & làm Poster!
   return (
     jd.internal_company_name?.trim() ||
     jd.public_company_alias?.trim() ||
@@ -94,7 +93,7 @@ export function buildCleanJdText(
   profile: RecruiterProfile,
   includeDocLink = true
 ): string {
-  const companyLine = getPublicCompany(jd, profile);
+  const companyLine = getDirectSendCompany(jd, profile);
   const headerPrefix =
     profile.jd_header_prefix?.trim() || "THÔNG TIN TUYỂN DỤNG:";
   const rawHours = jd.working_hours?.trim()
@@ -106,11 +105,10 @@ export function buildCleanJdText(
     .replace(/^(?:giờ làm việc|thời gian làm việc)\s*:?\s*\n?/i, "")
     .trim();
   const applyLines = buildApplyChannelsLines(jd, profile);
-  const isBlindExternal = jd.source_type === "external" && jd.is_blind;
-  // Ưu tiên Link JD công khai sạch của chính bạn (đã lọc Blind JD 100%)
+  // Khi gửi 1-1 cho ứng viên: ưu tiên Link JD công khai của bạn, nếu chưa tạo thì lấy Link Google Docs gốc
   const safeLink = jd.public_share_url?.trim()
     ? jd.public_share_url.trim()
-    : includeDocLink && !isBlindExternal && jd.google_doc_url?.trim()
+    : includeDocLink && jd.google_doc_url?.trim()
     ? jd.google_doc_url.trim()
     : null;
 
@@ -140,7 +138,7 @@ function buildCleanJdHtmlDocument(
   jd: JdExportInput,
   profile: RecruiterProfile
 ): string {
-  const companyLine = getPublicCompany(jd, profile);
+  const companyLine = getDirectSendCompany(jd, profile);
   const headerPrefix =
     profile.jd_header_prefix?.trim() || "THÔNG TIN TUYỂN DỤNG";
   const order =

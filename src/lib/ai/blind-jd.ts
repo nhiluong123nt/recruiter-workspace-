@@ -33,11 +33,30 @@ function scrubCompanyName(text: string, companyName?: string | null, replacement
  */
 export function sanitizeJdForPublic(jd: JobDescription): PublicJdPayload {
   const isBlindExternal = jd.source_type === "external" && jd.is_blind;
+  const sector =
+    (jd.industry && jd.industry !== "Chưa phân loại" ? jd.industry : "") ||
+    (jd.domain && jd.domain !== "Tổng hợp" ? jd.domain : "");
+  const area = jd.location?.trim() || "";
+  const autoBlindAlias =
+    sector && area
+      ? `Doanh nghiệp lĩnh vực ${sector} — khu vực ${area}`
+      : sector
+      ? `Doanh nghiệp lĩnh vực ${sector}`
+      : area
+      ? `Doanh nghiệp tại khu vực ${area}`
+      : "Doanh nghiệp đối tác";
+
+  const customAlias = jd.public_company_alias?.trim();
+  const isGenericAlias =
+    !customAlias ||
+    /^doanh nghiệp đối tác(\s*\(ẩn danh\))?$/i.test(customAlias);
 
   const companyDisplay = isBlindExternal
-    ? jd.public_company_alias?.trim() || "Doanh nghiệp đối tác"
+    ? isGenericAlias
+      ? autoBlindAlias
+      : customAlias
     : jd.internal_company_name?.trim() ||
-      jd.public_company_alias?.trim() ||
+      customAlias ||
       "Công ty chúng tôi";
 
   return {
