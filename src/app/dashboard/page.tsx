@@ -139,6 +139,28 @@ export default function DashboardPage() {
         }
       }
 
+      // 2b. Hoa hồng & Bảo hành CTV sắp đến hạn đối soát (<= 3 ngày)
+      if (
+        cv.warranty_end_date &&
+        cv.commission_status !== "paid"
+      ) {
+        const remain = Math.ceil(
+          (new Date(cv.warranty_end_date).getTime() - nowMs) /
+            (1000 * 60 * 60 * 24)
+        );
+        if (remain <= 3) {
+          alerts.push({
+            id: `comm-${cv.id}`,
+            text:
+              remain > 0
+                ? `Bảo hành CTV: ${cv.candidate_name || cv.cv_file_name} còn ${remain} ngày đủ điều kiện nhận hoa hồng.`
+                : `Đối soát CTV: ${cv.candidate_name || cv.cv_file_name} đã hết hạn bảo hành — kiểm tra nhận hoa hồng!`,
+            href: "/reports",
+            tone: remain <= 0 ? "urgent" : "warn",
+          });
+        }
+      }
+
       // 2. Ứng viên gửi Offer > 3 ngày chưa phản hồi
       if (cv.stage === "offer") {
         const daysSince = Math.floor(

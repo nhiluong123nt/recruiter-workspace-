@@ -18,6 +18,7 @@ interface CvSubmitTemplateModalProps {
   cv: CvEvaluation;
   jd: JobDescription | null;
   workspace: WorkspaceEntity | null;
+  onMarkSubmitted?: () => void;
   onClose: () => void;
 }
 
@@ -25,6 +26,7 @@ export function CvSubmitTemplateModal({
   cv,
   jd,
   workspace,
+  onMarkSubmitted,
   onClose,
 }: CvSubmitTemplateModalProps) {
   const templates: CtvSubmissionTemplate[] = useMemo(() => {
@@ -54,6 +56,9 @@ export function CvSubmitTemplateModal({
   const [diaDiem, setDiaDiem] = useState(jd?.location ?? "");
   const [lienHe, setLienHe] = useState(workspace?.admin_contact ?? "");
   const [copied, setCopied] = useState(false);
+  const [markedSubmitted, setMarkedSubmitted] = useState(
+    Boolean(cv.submitted_to_partner_at)
+  );
 
   const selectedTpl =
     templates.find((t) => t.id === selectedTplId) ?? templates[0];
@@ -198,29 +203,52 @@ export function CvSubmitTemplateModal({
           />
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-full text-xs font-medium border border-slate-200 dark:border-zinc-700 cursor-pointer"
-          >
-            Đóng
-          </button>
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-          >
-            {copied ? (
-              <>
-                <Check className="w-4 h-4" /> Đã Copy — Dán gửi ngay!
-              </>
-            ) : (
-              <>
-                <Copy className="w-4 h-4" /> Copy tin nhắn theo mẫu
-              </>
-            )}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
+          {onMarkSubmitted ? (
+            <button
+              type="button"
+              onClick={() => {
+                onMarkSubmitted();
+                setMarkedSubmitted(true);
+              }}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold cursor-pointer ${
+                markedSubmitted
+                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300"
+                  : "bg-[#ECEBFF] text-[#5B5CE6] hover:bg-[#6C63FF] hover:text-white"
+              }`}
+            >
+              <Check className="w-3.5 h-3.5" />
+              {markedSubmitted
+                ? "Đã ghi nhận gửi đối tác"
+                : "Đánh dấu đã gửi cho đối tác"}
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-full text-xs font-medium border border-slate-200 dark:border-zinc-700 cursor-pointer"
+            >
+              Đóng
+            </button>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-4 h-4" /> Đã Copy — Dán gửi ngay!
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4" /> Copy tin nhắn theo mẫu
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

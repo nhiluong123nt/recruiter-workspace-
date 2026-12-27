@@ -23,6 +23,12 @@ export type CvStage =
   | "rejected";
 
 export type ProbationStatus = "none" | "in_probation" | "passed" | "failed";
+export type CommissionStatus =
+  | "none"
+  | "submitted"
+  | "warranty"
+  | "eligible"
+  | "paid";
 
 export interface InterviewScorecard {
   technical: number; // 1-5
@@ -205,6 +211,11 @@ export interface CvEvaluation {
   probation_start_date?: string | null;
   probation_days?: number | null;
   probation_status?: ProbationStatus;
+  submitted_to_partner_at?: string | null;
+  commission_amount?: number | null;
+  commission_status?: CommissionStatus;
+  warranty_end_date?: string | null;
+  commission_paid_at?: string | null;
   interview_scorecard?: InterviewScorecard | null;
   recruiter_notes: string | null;
   archived_at?: string | null;

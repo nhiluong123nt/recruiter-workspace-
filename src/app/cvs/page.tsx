@@ -27,7 +27,12 @@ import { CvSubmitTemplateModal } from "@/components/CvSubmitTemplateModal";
 import { buildCvsCsv } from "@/lib/csv-export";
 import { safeHttpUrl } from "@/lib/safe-url";
 import { useWorkspace } from "@/lib/store";
-import type { CvEvaluation, CvStage, CvVerdict } from "@/lib/types";
+import type {
+  CommissionStatus,
+  CvEvaluation,
+  CvStage,
+  CvVerdict,
+} from "@/lib/types";
 
 const VERDICT_META: Record<CvVerdict, { label: string; cls: string }> = {
   pass: {
@@ -1426,6 +1431,97 @@ export default function CvsPage() {
               </div>
             </div>
 
+            {/* CTV Commission & Warranty Tracking */}
+            <div className="p-3.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-emerald-800 dark:text-emerald-300">
+                  Đối soát Hoa hồng & Bảo hành CTV (tự tổng hợp sang Báo cáo)
+                </span>
+                {editingCv.submitted_to_partner_at && (
+                  <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                    Đã gửi đối tác:{" "}
+                    {new Date(editingCv.submitted_to_partner_at).toLocaleDateString("vi-VN")}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                    Hoa hồng dự kiến (VNĐ)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={50000}
+                    value={editingCv.commission_amount ?? ""}
+                    onChange={(e) =>
+                      setEditingCv({
+                        ...editingCv,
+                        commission_amount: e.target.value
+                          ? Number(e.target.value)
+                          : null,
+                      })
+                    }
+                    placeholder="VD: 1500000"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                    Trạng thái đối soát
+                  </label>
+                  <select
+                    value={editingCv.commission_status ?? "none"}
+                    onChange={(e) =>
+                      setEditingCv({
+                        ...editingCv,
+                        commission_status: e.target.value as CommissionStatus,
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  >
+                    <option value="none">Chưa phát sinh</option>
+                    <option value="submitted">Đã gửi đối tác</option>
+                    <option value="warranty">Đang bảo hành / Đếm công</option>
+                    <option value="eligible">Đủ điều kiện thanh toán</option>
+                    <option value="paid">Đã nhận tiền HH</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                    Ngày hết bảo hành / đủ công
+                  </label>
+                  <input
+                    type="date"
+                    value={editingCv.warranty_end_date ?? ""}
+                    onChange={(e) =>
+                      setEditingCv({
+                        ...editingCv,
+                        warranty_end_date: e.target.value || null,
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                    Ngày đã nhận tiền
+                  </label>
+                  <input
+                    type="date"
+                    value={editingCv.commission_paid_at ?? ""}
+                    onChange={(e) =>
+                      setEditingCv({
+                        ...editingCv,
+                        commission_paid_at: e.target.value || null,
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs text-slate-500 mb-1">Ghi chú cá nhân</label>
               <textarea
@@ -1486,6 +1582,22 @@ export default function CvsPage() {
                   jdMap.get(submittingCv.jd_id)?.workspace_id)
             ) ?? workspaces[0] ?? null
           }
+          onMarkSubmitted={() => {
+            const now = new Date().toISOString();
+            const patch = {
+              submitted_to_partner_at: now,
+              commission_status:
+                !submittingCv.commission_status ||
+                submittingCv.commission_status === "none"
+                  ? ("submitted" as const)
+                  : submittingCv.commission_status,
+            };
+            updateCv(submittingCv.id, patch);
+            setSubmittingCv((prev) => (prev ? { ...prev, ...patch } : null));
+            if (editingCv?.id === submittingCv.id) {
+              setEditingCv((prev) => (prev ? { ...prev, ...patch } : null));
+            }
+          }}
           onClose={() => setSubmittingCv(null)}
         />
       )}

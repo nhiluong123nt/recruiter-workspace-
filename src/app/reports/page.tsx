@@ -1,13 +1,31 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { BarChart3, Clock, Download, UserCheck } from "lucide-react";
+import { BarChart3, CheckCircle2, Clock, Coins, Download, UserCheck } from "lucide-react";
 import { buildCvsCsv } from "@/lib/csv-export";
 import { useWorkspace } from "@/lib/store";
 
+const COMMISSION_STATUS_META = {
+  none: { label: "Chưa phát sinh", cls: "bg-slate-100 text-slate-600" },
+  submitted: { label: "Đã gửi đối tác", cls: "bg-blue-100 text-blue-700" },
+  warranty: { label: "Đang bảo hành", cls: "bg-amber-100 text-amber-700" },
+  eligible: { label: "Chờ thanh toán", cls: "bg-[#ECEBFF] text-[#5B5CE6]" },
+  paid: { label: "Đã nhận tiền", cls: "bg-[#DDF3C8] text-[#1D4B1E]" },
+} as const;
+
+function fmtVnd(amount: number): string {
+  return `${amount.toLocaleString("vi-VN")}đ`;
+}
+
 export default function ReportsPage() {
-  const { jds, cvs, folders, matchesActiveWorkspace, activeWorkspaceLabel } =
-    useWorkspace();
+  const {
+    jds,
+    cvs,
+    folders,
+    matchesActiveWorkspace,
+    activeWorkspaceLabel,
+    updateCv,
+  } = useWorkspace();
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [selectedMonth, setSelectedMonth] = useState<number>(0); // 0 = Tất cả tháng, 1..12 = Tháng 1..12
@@ -123,6 +141,28 @@ export default function ReportsPage() {
       }
       return { cv, days, endDateStr, daysRemaining };
     });
+  }, [cvs, matchesActiveWorkspace]);
+
+  // CTV Commission & Warranty Tracker (isolated by Workspace)
+  const commissionTracker = useMemo(() => {
+    const items = cvs.filter(
+      (c) =>
+        !c.deleted_at &&
+        matchesActiveWorkspace(c.workspace_id) &&
+        ((c.commission_amount && c.commission_amount > 0) ||
+          (c.commission_status && c.commission_status !== "none") ||
+          Boolean(c.submitted_to_partner_at))
+    );
+    let expectedTotal = 0;
+    let eligibleTotal = 0;
+    let paidTotal = 0;
+    for (const c of items) {
+      const amt = c.commission_amount ?? 0;
+      if (c.commission_status === "paid") paidTotal += amt;
+      else if (c.commission_status === "eligible") eligibleTotal += amt;
+      else expectedTotal += amt;
+    }
+    return { items, expectedTotal, eligibleTotal, paidTotal };
   }, [cvs, matchesActiveWorkspace]);
 
   // Channel effectiveness
@@ -387,6 +427,101 @@ export default function ReportsPage() {
                             ? "Không đạt thử việc"
                             : "Đang thử việc"}
                         </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* CTV Commission & Warranty Tracker */}
+      <section className="rounded-3xl bg-white dark:bg-[#111113] border border-slate-200/70 dark:border-zinc-800 p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-bold text-base text-[#111111] dark:text-zinc-100">
+            <Coins className="w-4 h-4 text-emerald-600" />
+            Đối soát Hoa hồng & Bảo hành CTV ({activeWorkspaceLabel})
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="px-3 py-1 rounded-full bg-amber-50 text-amber-700 font-semibold">
+              Dự kiến / Bảo hành: {fmtVnd(commissionTracker.expectedTotal)}
+            </span>
+            <span className="px-3 py-1 rounded-full bg-[#ECEBFF] text-[#5B5CE6] font-semibold">
+              Chờ thanh toán: {fmtVnd(commissionTracker.eligibleTotal)}
+            </span>
+            <span className="px-3 py-1 rounded-full bg-[#DDF3C8] text-[#1D4B1E] font-semibold">
+              Đã nhận: {fmtVnd(commissionTracker.paidTotal)}
+            </span>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-zinc-800 text-slate-500">
+                <th className="py-2.5 font-medium">Ứng viên</th>
+                <th className="py-2.5 font-medium">Vị trí</th>
+                <th className="py-2.5 font-medium">Hết bảo hành / Đủ công</th>
+                <th className="py-2.5 font-medium text-right">Hoa hồng</th>
+                <th className="py-2.5 font-medium text-right">Trạng thái</th>
+                <th className="py-2.5 font-medium text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+              {commissionTracker.items.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-slate-400">
+                    Chưa có hồ sơ ghi nhận Hoa hồng CTV. Mở chi tiết 1 CV hoặc bấm &quot;Đánh dấu đã gửi cho đối tác&quot; để bắt đầu đối soát!
+                  </td>
+                </tr>
+              ) : (
+                commissionTracker.items.map((cv) => {
+                  const status = cv.commission_status ?? "none";
+                  const meta = COMMISSION_STATUS_META[status];
+                  return (
+                    <tr key={cv.id}>
+                      <td className="py-3 font-semibold text-[#111111] dark:text-zinc-100">
+                        {cv.candidate_name || cv.cv_file_name}
+                      </td>
+                      <td className="py-3 text-slate-600 dark:text-zinc-300">
+                        {jdMap.get(cv.jd_id)?.title || "—"}
+                      </td>
+                      <td className="py-3 text-slate-500">
+                        {cv.warranty_end_date
+                          ? new Date(cv.warranty_end_date).toLocaleDateString("vi-VN")
+                          : "—"}
+                      </td>
+                      <td className="py-3 text-right font-semibold text-emerald-700 dark:text-emerald-400">
+                        {cv.commission_amount ? fmtVnd(cv.commission_amount) : "—"}
+                      </td>
+                      <td className="py-3 text-right">
+                        <span className={`px-2.5 py-0.5 rounded-full font-semibold ${meta.cls}`}>
+                          {meta.label}
+                        </span>
+                      </td>
+                      <td className="py-3 text-right">
+                        {status !== "paid" ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateCv(cv.id, {
+                                commission_status: "paid",
+                                commission_paid_at: new Date().toISOString().slice(0, 10),
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3 h-3" /> Đã nhận tiền
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">
+                            {cv.commission_paid_at
+                              ? new Date(cv.commission_paid_at).toLocaleDateString("vi-VN")
+                              : "Hoàn tất"}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );

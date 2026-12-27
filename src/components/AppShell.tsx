@@ -29,6 +29,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { GlobalSearchModal } from "@/components/GlobalSearchModal";
 import { WorkspaceManagerModal } from "@/components/WorkspaceManagerModal";
 import { useWorkspace } from "@/lib/store";
 
@@ -56,6 +57,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showWsModal, setShowWsModal] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   if (pathname === "/login") {
     return (
@@ -279,7 +292,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               : cloudStatus === "loading"
               ? "Đang tải từ Cloud..."
               : cloudStatus === "error"
-              ? "Cần chạy SQL 002"
+              ? cloudError || "Lỗi đồng bộ Cloud"
               : "Đang lưu cục bộ"}
           </span>
         </div>
@@ -393,13 +406,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Menu className="w-4 h-4" />
             </button>
 
-            <Link
-              href="/jds"
-              className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-white dark:bg-[#111113] border border-slate-200/80 dark:border-zinc-800 text-xs text-slate-400 w-full max-w-[260px] sm:max-w-xs hover:border-slate-300 transition-colors truncate"
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-full bg-white dark:bg-[#111113] border border-slate-200/80 dark:border-zinc-800 text-xs text-slate-400 w-full max-w-[260px] sm:max-w-xs hover:border-[#6C63FF] transition-colors truncate cursor-pointer"
             >
-              <Search className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Tìm nhanh JD, ứng viên...</span>
-            </Link>
+              <span className="flex items-center gap-2 truncate">
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Tìm nhanh JD, ứng viên, SĐT...</span>
+              </span>
+              <span className="hidden sm:inline text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-slate-400 font-mono shrink-0">
+                Ctrl+K
+              </span>
+            </button>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -460,6 +479,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {showWsModal && (
         <WorkspaceManagerModal onClose={() => setShowWsModal(false)} />
+      )}
+      {searchOpen && (
+        <GlobalSearchModal onClose={() => setSearchOpen(false)} />
       )}
     </div>
   );
