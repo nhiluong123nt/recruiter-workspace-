@@ -35,15 +35,34 @@ function RepliesInner() {
   const searchParams = useSearchParams();
   const initialCvId = searchParams.get("cvId") ?? "";
 
-  const { replies, cvs, jds, addReply, updateReply, softDeleteReply } =
-    useWorkspace();
+  const {
+    replies,
+    cvs,
+    jds,
+    matchesActiveWorkspace,
+    activeWorkspaceId,
+    addReply,
+    updateReply,
+    softDeleteReply,
+  } = useWorkspace();
 
   const activeReplies = useMemo(
     () => replies.filter((r) => !r.deleted_at),
     [replies]
   );
-  const activeCvs = useMemo(() => cvs.filter((c) => !c.deleted_at), [cvs]);
-  const jdMap = useMemo(() => new Map(jds.map((j) => [j.id, j.title])), [jds]);
+  const activeCvs = useMemo(
+    () => cvs.filter((c) => !c.deleted_at && matchesActiveWorkspace(c.workspace_id)),
+    [cvs, matchesActiveWorkspace]
+  );
+  const jdMap = useMemo(
+    () =>
+      new Map(
+        jds
+          .filter((j) => matchesActiveWorkspace(j.workspace_id))
+          .map((j) => [j.id, j.title])
+      ),
+    [jds, matchesActiveWorkspace]
+  );
 
   // AI Draft Reply from Custom Requirements
   const [genCategory, setGenCategory] = useState<ReplyCategory>("invite");
@@ -68,6 +87,12 @@ function RepliesInner() {
   // Smart variable autofill from selected CV
   const [fillCvId, setFillCvId] = useState<string>(initialCvId);
   const [copied, setCopied] = useState(false);
+
+  React.useEffect(() => {
+    if (fillCvId && !activeCvs.some((c) => c.id === fillCvId)) {
+      setFillCvId("");
+    }
+  }, [activeWorkspaceId, activeCvs, fillCvId]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   // AI Optimize

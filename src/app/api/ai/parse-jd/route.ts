@@ -18,10 +18,17 @@ export async function POST(req: Request) {
       const file = formData.get("file");
       const stripSensitive = formData.get("stripSensitive") !== "false";
       const sectionOrderRaw = formData.get("sectionOrder");
-      const sectionOrder =
-        typeof sectionOrderRaw === "string"
-          ? (JSON.parse(sectionOrderRaw) as string[])
-          : undefined;
+      let sectionOrder: string[] | undefined;
+      if (typeof sectionOrderRaw === "string" && sectionOrderRaw.trim()) {
+        try {
+          sectionOrder = JSON.parse(sectionOrderRaw) as string[];
+        } catch {
+          return NextResponse.json(
+            { error: "Cấu hình thứ tự mục JD không hợp lệ." },
+            { status: 400 }
+          );
+        }
+      }
 
       if (!(file instanceof File)) {
         return NextResponse.json(

@@ -1,11 +1,13 @@
-import * as XLSX from "xlsx";
 import { tokenizeRawCtvTemplate } from "@/lib/ctv-templates";
+import { cleanIndustryTabName, detectJobCategory } from "@/lib/job-category";
+import { safeHttpUrl } from "@/lib/safe-url";
 import type {
   CtvSubmissionTemplate,
-  JdJobCategory,
   JdStatus,
   JobDescription,
 } from "@/lib/types";
+
+export { detectJobCategory };
 
 export type SheetTabCategory = "jd" | "guide" | "tracking" | "ignore";
 
@@ -54,14 +56,17 @@ function parseStatusAndPriority(rawStatus: string, rawPriority: string): {
   const combined = `${s} ${p}`.trim();
 
   if (
-    s.includes("đóng") ||
-    s.includes("dong") ||
+    s === "đóng" ||
+    s === "dong" ||
+    s.includes("đã đóng") ||
     s.includes("closed") ||
     s.includes("ngưng") ||
-    s.includes("hết") ||
-    s.includes("đủ")
+    s.includes("hết hạn") ||
+    s.includes("đã đủ") ||
+    p === "đóng" ||
+    p.includes("closed")
   ) {
-    return { status: "closed", label: rawStatus || "Đóng" };
+    return { status: "closed", label: rawStatus || rawPriority || "Đóng" };
   }
   if (
     s.includes("tạm dừng") ||
@@ -69,9 +74,11 @@ function parseStatusAndPriority(rawStatus: string, rawPriority: string): {
     s.includes("hold") ||
     s.includes("pause") ||
     s.includes("pending") ||
-    s.includes("coming soon")
+    s.includes("coming soon") ||
+    p.includes("hold") ||
+    p.includes("pause")
   ) {
-    return { status: "on_hold", label: rawStatus || "Tạm dừng" };
+    return { status: "on_hold", label: rawStatus || rawPriority || "Tạm dừng" };
   }
   if (
     combined.includes("urgent") ||
@@ -219,34 +226,21 @@ function extractCleanSalarySummary(rawSalary: string): string | null {
 
 function guessCol(headers: string[], keywords: string[]): number {
   const lowered = headers.map(norm);
-  // Prefer exact or strong match first
+  // 1. Ưu tiên khớp chính xác theo thứ tự từ khóa
   for (const kw of keywords) {
     const exact = lowered.findIndex((h) => h === kw);
     if (exact >= 0) return exact;
   }
-  return lowered.findIndex((h) => keywords.some((k) => h.includes(k)));
+  // 2. Sau đó ưu tiên khớp chứa từ khóa THEO ĐÚNG THỨ TỰ từ khóa (tránh "Mã Job" ở cột A thắng "Vị trí" ở cột E)
+  for (const kw of keywords) {
+    const partial = lowered.findIndex((h) => h.includes(kw));
+    if (partial >= 0) return partial;
+  }
+  return -1;
 }
 
 function inferIndustryFromTabName(tabName: string): string {
-  const cleaned = tabName.replace(/^[\d.\-\s_]+/, "").trim();
-  const l = norm(cleaned);
-  if (
-    !cleaned ||
-    l.includes("sheet") ||
-    l.includes("trang tính") ||
-    l.includes("danh sách") ||
-    l.includes("vị trí") ||
-    l.includes("tổng hợp") ||
-    l.includes("job") ||
-    l.includes("câu hỏi") ||
-    l.includes("thắc mắc") ||
-    l.includes("hướng dẫn") ||
-    l.includes("quy trình") ||
-    l.includes("thông tin chương trình")
-  ) {
-    return "";
-  }
-  return cleaned;
+  return cleanIndustryTabName(tabName);
 }
 
 function detectContacts(text: string): string[] {
@@ -263,40 +257,6 @@ function detectContacts(text: string): string[] {
     found.add(`Email: ${e}`);
   }
   return Array.from(found).slice(0, 8);
-}
-
-export function detectJobCategory(
-  title: string,
-  industry = "",
-  desc = ""
-): JdJobCategory {
-  const hay = norm(`${title} ${industry} ${desc}`);
-  const laborKeywords = [
-    "thời vụ",
-    "phổ thông",
-    "lđpt",
-    "công nhân",
-    "sản xuất",
-    "sơ chế",
-    "đóng gói",
-    "lắp ráp",
-    "bánh bao",
-    "bánh kẹo",
-    "nhà máy",
-    "thủ kho",
-    "nhân viên kho",
-    "bảo vệ",
-    "buồng phòng",
-    "housekeeping",
-    "lái xe",
-    "giao hàng",
-    "bếp trưởng",
-    "phụ bếp",
-    "nhân viên order",
-    "tạp vụ",
-    "vận hành máy",
-  ];
-  return laborKeywords.some((k) => hay.includes(k)) ? "labor" : "office";
 }
 
 function extractApplyInstructionFromGuide(rows: string[][]): {
@@ -354,7 +314,7 @@ function extractTemplatesFromGuide(
   const defaultChannel = contacts[0] || "Zalo / Email Admin CTV";
 
   const addTemplate = (tpl: Omit<CtvSubmissionTemplate, "id">) => {
-    const key = norm(tpl.body).slice(0, 120);
+    const key = `${norm(tpl.name)}::${norm(tpl.body)}`;
     if (seenBodies.has(key) || tpl.body.trim().length < 20) return;
     seenBodies.add(key);
     templates.push(tpl);
@@ -626,7 +586,15 @@ function classifyAndParseTab(
       "cơ chế",
       "commission",
     ]);
-    const colFormType = guessCol(headers, ["hình thức", "hình thức bonus"]);
+    const colFormType = headers.findIndex((h) => {
+      const l = norm(h);
+      return (
+        (l.includes("hình thức tính phí") ||
+          l.includes("hình thức bonus") ||
+          l === "hình thức") &&
+        !l.includes("làm việc")
+      );
+    });
     const colWarranty = guessCol(headers, ["bảo hành", "bao hanh", "warranty"]);
     const colNotes = guessCol(headers, ["ghi chú", "ghi chu", "note", "lưu ý"]);
 
@@ -672,12 +640,14 @@ function classifyAndParseTab(
       const warranty = (colWarranty >= 0 ? row[colWarranty] : "")?.trim() ?? "";
       const notes = (colNotes >= 0 ? row[colNotes] : "")?.trim() ?? "";
 
-      // Extract embedded hyperlink from Title cell or any URL in row
-      const titleLink = colTitle >= 0 ? links[colTitle] ?? null : null;
+      // Extract embedded hyperlink from Title cell or any URL in row (chỉ chấp nhận https/http an toàn)
+      const titleLink = colTitle >= 0 ? safeHttpUrl(links[colTitle]) : null;
       const fallbackUrl =
-        row
-          .map((c) => c.match(/https?:\/\/docs\.google\.com\/\S+|https?:\/\/drive\.google\.com\/\S+/)?.[0])
-          .find(Boolean) ?? null;
+        safeHttpUrl(
+          row
+            .map((c) => c.match(/https?:\/\/docs\.google\.com\/\S+|https?:\/\/drive\.google\.com\/\S+/)?.[0])
+            .find(Boolean)
+        ) ?? null;
       const googleDocUrl = titleLink || fallbackUrl;
 
       // Auto-detect Blind JD ("không public tên công ty")
@@ -705,11 +675,11 @@ function classifyAndParseTab(
         notes ? `Ghi chú từ Sheet CTV:\n${notes}` : "",
       ].filter(Boolean);
 
-      // Public-safe JD markdown (không lặp lại Giờ làm việc & Quyền lợi vì đã có ô riêng)
+      // Public-safe JD markdown (không lặp lại Giờ làm việc & Quyền lợi, không đổ ghi chú nội bộ khi bật Blind JD)
       const contentParts = [
         desc ? `MÔ TẢ CÔNG VIỆC:\n${desc}` : "",
         req ? `YÊU CẦU ỨNG VIÊN:\n${req}` : "",
-        !desc && !req && notes && !blindSignal.includes("không public")
+        !desc && !req && notes && !isBlindDetected
           ? `THÔNG TIN THÊM:\n${notes}`
           : "",
       ].filter(Boolean);
@@ -822,14 +792,16 @@ function classifyAndParseTab(
 }
 
 /**
- * Đọc toàn bộ file Excel (.xlsx / .xls / .ods) — hỗ trợ nhiều tab & tự bóc Hyperlink Google Doc ẩn trong ô!
+ * Đọc toàn bộ file Excel (.xlsx / .xls / .ods) — lazy-load thư viện xlsx,
+ * hỗ trợ nhiều tab, xử lý ô gộp (!merges) & tự bóc Hyperlink Google Doc ẩn trong ô!
  */
-export function parseExcelWorkbook(
+export async function parseExcelWorkbook(
   buffer: ArrayBuffer,
   fileName: string,
   defaultSourceName: string,
   defaultBlind: boolean
-): ParsedWorkbookResult {
+): Promise<ParsedWorkbookResult> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.read(buffer, { type: "array" });
   const tabs: ParsedSheetTab[] = [];
 
@@ -861,12 +833,38 @@ export function parseExcelWorkbook(
               : "";
           rowVals.push(val.trim());
           const linkTarget =
-            cell.l && typeof cell.l.Target === "string" ? cell.l.Target : null;
+            cell.l && typeof cell.l.Target === "string"
+              ? safeHttpUrl(cell.l.Target)
+              : null;
           rowLinks.push(linkTarget);
         }
       }
       rows.push(rowVals);
       linksMatrix.push(rowLinks);
+    }
+
+    // Xử lý ô gộp dọc (ws["!merges"]) để không mất Tên công ty / Trạng thái "Đóng" ở các dòng gộp
+    const merges = ws["!merges"] ?? [];
+    for (const m of merges) {
+      const startR = m.s.r - range.s.r;
+      const startC = m.s.c - range.s.c;
+      const endR = Math.min(m.e.r - range.s.r, rows.length - 1);
+      if (startR < 0 || startC < 0 || startR >= rows.length) continue;
+      // Chỉ fill-down cho ô gộp dọc (1 cột gộp nhiều dòng)
+      if (m.s.c === m.e.c && endR > startR) {
+        const masterVal = rows[startR]?.[startC] ?? "";
+        const masterLink = linksMatrix[startR]?.[startC] ?? null;
+        if (masterVal) {
+          for (let rr = startR + 1; rr <= endR; rr++) {
+            if (rows[rr] && !rows[rr][startC]) {
+              rows[rr][startC] = masterVal;
+            }
+            if (linksMatrix[rr] && !linksMatrix[rr][startC] && masterLink) {
+              linksMatrix[rr][startC] = masterLink;
+            }
+          }
+        }
+      }
     }
 
     tabs.push(

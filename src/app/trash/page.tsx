@@ -11,6 +11,8 @@ export default function TrashPage() {
     cvs,
     posts,
     replies,
+    matchesActiveWorkspace,
+    activeWorkspaceLabel,
     restoreJd,
     purgeJd,
     restoreFolder,
@@ -26,7 +28,7 @@ export default function TrashPage() {
 
   const trashedItems = [
     ...jds
-      .filter((x) => x.deleted_at)
+      .filter((x) => x.deleted_at && matchesActiveWorkspace(x.workspace_id))
       .map((x) => ({
         key: `jd-${x.id}`,
         type: "JD",
@@ -36,7 +38,7 @@ export default function TrashPage() {
         onPurge: () => purgeJd(x.id),
       })),
     ...folders
-      .filter((x) => x.deleted_at)
+      .filter((x) => x.deleted_at && matchesActiveWorkspace(x.workspace_id))
       .map((x) => ({
         key: `folder-${x.id}`,
         type: "Thư mục CV",
@@ -46,7 +48,7 @@ export default function TrashPage() {
         onPurge: () => purgeFolder(x.id),
       })),
     ...cvs
-      .filter((x) => x.deleted_at)
+      .filter((x) => x.deleted_at && matchesActiveWorkspace(x.workspace_id))
       .map((x) => ({
         key: `cv-${x.id}`,
         type: "CV Ứng viên",
@@ -56,7 +58,7 @@ export default function TrashPage() {
         onPurge: () => purgeCv(x.id),
       })),
     ...posts
-      .filter((x) => x.deleted_at)
+      .filter((x) => x.deleted_at && matchesActiveWorkspace(x.workspace_id))
       .map((x) => ({
         key: `post-${x.id}`,
         type: "Bài đăng MXH",
@@ -81,11 +83,14 @@ export default function TrashPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-            Thùng rác an toàn
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-2">
+            <span>Thùng rác an toàn</span>
+            <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#ECEBFF] text-[#5B5CE6]">
+              {activeWorkspaceLabel}
+            </span>
           </h1>
           <p className="text-sm text-slate-500 dark:text-zinc-400">
-            Mọi mục đã xóa được giữ tạm tại đây để khôi phục nếu bấm nhầm, hoặc xóa vĩnh viễn khi bạn chắc chắn.
+            Mọi mục đã xóa thuộc không gian hiện tại được giữ tạm tại đây để khôi phục nếu bấm nhầm, hoặc xóa vĩnh viễn khi bạn chắc chắn.
           </p>
         </div>
         {trashedItems.length > 0 && (

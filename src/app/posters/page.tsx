@@ -183,7 +183,7 @@ export default function PostersPage() {
   };
 
   React.useEffect(() => {
-    if (selectedJd && !roleTitle) {
+    if (selectedJd) {
       applyJdToPoster(selectedJd.id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

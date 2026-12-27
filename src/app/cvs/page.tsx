@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { CvSubmitTemplateModal } from "@/components/CvSubmitTemplateModal";
 import { buildCvsCsv } from "@/lib/csv-export";
+import { safeHttpUrl } from "@/lib/safe-url";
 import { useWorkspace } from "@/lib/store";
 import type { CvEvaluation, CvStage, CvVerdict } from "@/lib/types";
 
@@ -129,6 +130,15 @@ export default function CvsPage() {
   // Edit / Inspect CV modal
   const [editingCv, setEditingCv] = useState<CvEvaluation | null>(null);
   const [submittingCv, setSubmittingCv] = useState<CvEvaluation | null>(null);
+
+  React.useEffect(() => {
+    setSelection({ kind: "all" });
+    setUploadFolderId("");
+    setEditingCv(null);
+    setSubmittingCv(null);
+    setUploadJdId(activeJds[0]?.id ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchesActiveWorkspace]);
 
   const jdMap = useMemo(
     () => new Map(activeJds.map((j) => [j.id, j])),
@@ -1155,11 +1165,11 @@ export default function CvsPage() {
                     placeholder="https://facebook.com/... hoặc https://linkedin.com/in/..."
                     className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
                   />
-                  {editingCv.social_link && (
+                  {safeHttpUrl(editingCv.social_link) && (
                     <a
-                      href={editingCv.social_link}
+                      href={safeHttpUrl(editingCv.social_link)!}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="px-3 py-1.5 rounded-lg bg-[#ECEBFF] text-[#5B5CE6] font-medium hover:bg-[#6C63FF] hover:text-white transition-colors"
                     >
                       Mở link

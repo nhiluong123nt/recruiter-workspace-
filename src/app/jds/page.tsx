@@ -33,6 +33,7 @@ import {
   exportCleanJdPdf,
   exportCleanJdWord,
 } from "@/lib/jd-export";
+import { safeHttpUrl } from "@/lib/safe-url";
 import { useWorkspace } from "@/lib/store";
 import type {
   JdJobCategory,
@@ -299,7 +300,12 @@ export default function JdsPage() {
       salary_range: jd.salary_range ?? "",
       working_hours: jd.working_hours ?? recruiterProfile.default_working_hours,
       benefits: jd.benefits ?? recruiterProfile.default_benefits,
-      apply_instruction: jd.apply_instruction ?? recruiterProfile.apply_instruction,
+      apply_instruction:
+        jd.apply_instruction ??
+        (jd.job_category === "labor" &&
+        recruiterProfile.apply_instruction_labor?.trim()
+          ? recruiterProfile.apply_instruction_labor.trim()
+          : recruiterProfile.apply_instruction),
       headcount: jd.headcount ?? 1,
       deadline: jd.deadline ?? "",
       status: jd.status,
@@ -546,9 +552,10 @@ export default function JdsPage() {
     );
   };
 
-  // Tự động đồng bộ khung chi tiết bên phải khi đổi Workspace (không giữ JD cũ của workspace trước)
+  // Tự động đồng bộ khung chi tiết bên phải & reset bộ lọc khi đổi Workspace
   React.useEffect(() => {
     setCheckedIds([]);
+    resetFilters();
     if (activeJds.length > 0) {
       const stillExists = activeJds.find((j) => j.id === selectedId);
       if (stillExists) {
@@ -1254,11 +1261,11 @@ export default function JdsPage() {
                   placeholder="https://docs.google.com/document/d/..."
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
                 />
-                {form.google_doc_url && (
+                {safeHttpUrl(form.google_doc_url) && (
                   <a
-                    href={form.google_doc_url}
+                    href={safeHttpUrl(form.google_doc_url)!}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="px-2.5 flex items-center rounded-lg border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800"
                     title="Mở Google Docs"
                   >
@@ -1564,11 +1571,15 @@ export default function JdsPage() {
                     const updatedCount = applyProfileToWorkspaceJds(currentWorkspace.id);
                     setForm((prev) => ({
                       ...prev,
-                      apply_instruction: recruiterProfile.apply_instruction,
+                      apply_instruction:
+                        prev.job_category === "labor" &&
+                        recruiterProfile.apply_instruction_labor?.trim()
+                          ? recruiterProfile.apply_instruction_labor.trim()
+                          : recruiterProfile.apply_instruction,
                     }));
                     setShowProfileModal(false);
                     setFeedback(
-                      `Đã cập nhật Yêu cầu gửi hồ sơ của [${currentWorkspace.name}] cho toàn bộ ${updatedCount} JD hiện có!`
+                      `Đã cập nhật Yêu cầu gửi hồ sơ (phân biệt Văn phòng & LĐPT) của [${currentWorkspace.name}] cho toàn bộ ${updatedCount} JD hiện có!`
                     );
                   }}
                   className="px-4 py-2 rounded-full border border-[#5B5CE6] text-[#5B5CE6] hover:bg-[#ECEBFF] font-semibold cursor-pointer"

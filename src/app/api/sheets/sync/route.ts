@@ -144,7 +144,20 @@ export async function POST(req: Request) {
     });
 
     const contentType = res.headers.get("content-type") ?? "";
+    const contentLength = Number(res.headers.get("content-length") ?? "0");
+    if (contentLength > 5 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: "File Google Sheet quá lớn (>5MB). Vui lòng tải file .xlsx và nhập trực tiếp trong Kho JD." },
+        { status: 413 }
+      );
+    }
     const text = await res.text();
+    if (text.length > 5 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: "Dữ liệu Google Sheet vượt quá giới hạn 5MB." },
+        { status: 413 }
+      );
+    }
 
     if (!res.ok || contentType.includes("text/html") || text.startsWith("<!DOCTYPE html")) {
       return NextResponse.json(

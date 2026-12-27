@@ -36,12 +36,13 @@ function escapeHtml(s: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function getPublicCompany(jd: JdExportInput, profile: RecruiterProfile): string {
   if (jd.source_type === "external" && jd.is_blind) {
-    return jd.public_company_alias?.trim() || "Doanh nghiệp đối tác (ẩn danh)";
+    return jd.public_company_alias?.trim() || "Doanh nghiệp đối tác";
   }
   return (
     jd.internal_company_name?.trim() ||
@@ -99,13 +100,18 @@ export function buildCleanJdText(
     ? cleanTextForSocialCopy(jd.working_hours)
     : profile.default_working_hours?.trim() || "";
   const applyLines = buildApplyChannelsLines(jd, profile);
+  const isBlindExternal = jd.source_type === "external" && jd.is_blind;
+  const safeLink =
+    includeDocLink && !isBlindExternal && jd.google_doc_url?.trim()
+      ? jd.google_doc_url.trim()
+      : null;
 
   const lines = [
     `${headerPrefix} ${jd.title || "Vị trí tuyển dụng"}`,
     `• Tên công ty: ${companyLine}`,
     jd.location ? `• Địa chỉ: ${jd.location}` : null,
-    includeDocLink && jd.google_doc_url?.trim()
-      ? `• Link JD: ${jd.google_doc_url.trim()}`
+    safeLink
+      ? `• Link JD: ${safeLink}`
       : "• Link JD: (Xem file PDF / Word đính kèm)",
     workingHoursClean ? `• Thời gian làm việc: ${workingHoursClean}` : null,
     "",
@@ -212,9 +218,16 @@ function buildCleanJdHtmlDocument(
               : ""
           }
           ${
-            jd.apply_instruction?.trim() || profile.apply_instruction?.trim()
-              ? `<div><strong>Yêu cầu khi gửi hồ sơ:</strong> ${escapeHtml((jd.apply_instruction?.trim() || profile.apply_instruction).trim())}</div>`
-              : ""
+            (() => {
+              const fallbackApply =
+                jd.job_category === "labor" && profile.apply_instruction_labor?.trim()
+                  ? profile.apply_instruction_labor.trim()
+                  : profile.apply_instruction?.trim() || "";
+              const finalApply = (jd.apply_instruction?.trim() || fallbackApply).trim();
+              return finalApply
+                ? `<div><strong>Yêu cầu khi gửi hồ sơ:</strong> ${escapeHtml(finalApply)}</div>`
+                : "";
+            })()
           }
         </div>
       </section>`,

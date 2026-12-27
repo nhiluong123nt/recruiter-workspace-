@@ -25,6 +25,10 @@ export default function ArchivePage() {
   const [verdictFilter, setVerdictFilter] = useState<string>("all");
   const [jdFilter, setJdFilter] = useState<string>("all");
 
+  React.useEffect(() => {
+    setJdFilter("all");
+  }, [matchesActiveWorkspace]);
+
   const activeJds = useMemo(
     () => jds.filter((j) => !j.deleted_at && matchesActiveWorkspace(j.workspace_id)),
     [jds, matchesActiveWorkspace]

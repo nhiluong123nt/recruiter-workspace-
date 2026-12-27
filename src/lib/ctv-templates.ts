@@ -164,29 +164,29 @@ export function tokenizeRawCtvTemplate(raw: string): string {
     if (!trimmed) return line;
     const lower = trimmed.toLowerCase();
 
-    // Header / greeting patterns
+    // Header / greeting patterns (hỗ trợ cả dấu "..." lẫn Unicode ellipsis "…")
     if (/^lịch phỏng vấn\s*-\s*tên\s*uv/i.test(trimmed)) {
       return "LỊCH PHỎNG VẤN - {{ten_ung_vien}}";
     }
-    if (/^thư mời phỏng vấn vị trí\s*\.+/i.test(trimmed)) {
+    if (/^thư mời phỏng vấn vị trí\s*[.…]+/i.test(trimmed)) {
       return "THƯ MỜI PHỎNG VẤN VỊ TRÍ {{vi_tri}}";
     }
-    if (/^thân gửi\s*\.+/i.test(trimmed)) {
+    if (/^thân gửi\s*[.…]+/i.test(trimmed)) {
       return "Thân gửi {{ten_ung_vien}},";
     }
-    if (/vị trí\s*\.+\s*tại\s*\.+/i.test(trimmed)) {
+    if (/vị trí\s*[.…]+\s*tại\s*[.…]+/i.test(trimmed)) {
       return trimmed.replace(
-        /vị trí\s*\.+\s*tại\s*\.+/i,
+        /vị trí\s*[.…]+\s*tại\s*[.…]+/i,
         "vị trí {{vi_tri}} tại {{ten_cong_ty}}"
       );
     }
     if (trimmed.includes("[Tên vị trí]")) {
       return trimmed
         .replace(/\[Tên vị trí\]/gi, "{{vi_tri}}")
-        .replace(/tại công ty\.+/i, "tại {{ten_cong_ty}}");
+        .replace(/tại công ty[.…]+/i, "tại {{ten_cong_ty}}");
     }
 
-    // Label: blank (or "...") patterns
+    // Label: blank (or "..." / "…" / "(VNĐ)") patterns
     const colonIdx = line.indexOf(":");
     if (colonIdx !== -1) {
       const labelPart = line.slice(0, colonIdx).trim();
@@ -194,7 +194,8 @@ export function tokenizeRawCtvTemplate(raw: string): string {
       const labelLower = labelPart.toLowerCase();
       const isBlankOrDots =
         valPart === "" ||
-        /^[.\s/hngày0-9]+$/i.test(valPart) && valPart.includes("...");
+        /^[.…\s/hngàythángnăm0-9()vnđtr]+$/i.test(valPart) &&
+          (valPart.includes("...") || valPart.includes("…"));
 
       if (isBlankOrDots || lower.includes("điểm mạnh uv")) {
         if (labelLower.includes("tên ứng viên") && labelLower.includes("%")) {
@@ -233,7 +234,10 @@ export function tokenizeRawCtvTemplate(raw: string): string {
         if (labelLower.includes("vị trí")) {
           return `${labelPart}: {{vi_tri}}`;
         }
-        if (labelLower.includes("thời gian") || labelLower.includes("ngày giờ")) {
+        if (
+          (labelLower.includes("thời gian") && !labelLower.includes("làm việc")) ||
+          labelLower.includes("ngày giờ")
+        ) {
           return `${labelPart}: {{ngay_pv}}`;
         }
         if (labelLower.includes("địa điểm")) {
@@ -265,6 +269,7 @@ export function fillCtvTemplate(
     cv: CvEvaluation;
     jd?: JobDescription | null;
     workspace?: WorkspaceEntity | null;
+    templateKind?: CtvSubmissionTemplate["kind"];
     custom?: {
       ngay_pv?: string;
       thoi_gian_nhan_viec?: string;
@@ -273,12 +278,18 @@ export function fillCtvTemplate(
     };
   }
 ): string {
-  const { cv, jd, workspace, custom } = ctx;
+  const { cv, jd, workspace, templateKind, custom } = ctx;
+  // Blind JD Guard: Chỉ hiện tên công ty thật khi gửi nội bộ cho Admin CTV (submit_cv).
+  // Khi gửi cho ứng viên (interview/result), nếu JD đang bật Ẩn danh thì dùng tên hiển thị công khai!
+  const isCandidateFacing = templateKind && templateKind !== "submit_cv";
+  const isBlindExternal = jd?.source_type === "external" && jd?.is_blind;
   const company =
-    jd?.internal_company_name?.trim() ||
-    jd?.public_company_alias?.trim() ||
-    workspace?.name ||
-    "[Tên công ty]";
+    isCandidateFacing && isBlindExternal
+      ? jd?.public_company_alias?.trim() || "Doanh nghiệp đối tác"
+      : jd?.internal_company_name?.trim() ||
+        jd?.public_company_alias?.trim() ||
+        workspace?.name ||
+        "[Tên công ty]";
   const strengths =
     cv.matched_criteria.length > 0
       ? cv.matched_criteria.slice(0, 3).join("; ")

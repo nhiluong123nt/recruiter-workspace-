@@ -10,6 +10,7 @@ import {
   Trash2,
   Video,
 } from "lucide-react";
+import { safeHttpUrl } from "@/lib/safe-url";
 import { useWorkspace } from "@/lib/store";
 import type { EventTone, InterviewMode, OnlinePlatform } from "@/lib/types";
 
@@ -59,6 +60,10 @@ export default function SchedulePage() {
 
   // Create form
   const [cvId, setCvId] = useState("");
+
+  React.useEffect(() => {
+    setCvId("");
+  }, [matchesActiveWorkspace]);
   const [title, setTitle] = useState("");
   const [candidateName, setCandidateName] = useState("");
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
@@ -138,7 +143,7 @@ export default function SchedulePage() {
                 : "bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700"
             }`}
           >
-            Tất cả lịch ({events.length})
+            Tất cả lịch ({scopedEvents.length})
           </button>
           <input
             type="date"
@@ -212,11 +217,11 @@ export default function SchedulePage() {
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5">
-                            {!isOffline && evt.meeting_link && (
+                            {!isOffline && safeHttpUrl(evt.meeting_link) && (
                               <a
-                                href={evt.meeting_link}
+                                href={safeHttpUrl(evt.meeting_link)!}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="px-2.5 py-1 rounded-full bg-white/85 dark:bg-black/30 text-[11px] font-semibold inline-flex items-center gap-1"
                               >
                                 <ExternalLink className="w-3 h-3" /> Link họp

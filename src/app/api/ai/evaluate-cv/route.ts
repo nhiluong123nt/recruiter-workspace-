@@ -51,10 +51,20 @@ export async function POST(req: Request) {
       );
     }
 
-    const jd = JSON.parse(jdRaw) as JobDescription;
-    const otherJdsRaw = formData.get("otherJds");
-    const otherJds =
-      typeof otherJdsRaw === "string" ? JSON.parse(otherJdsRaw) : [];
+    let jd: JobDescription;
+    let otherJds: JobDescription[] = [];
+    try {
+      jd = JSON.parse(jdRaw) as JobDescription;
+      const otherJdsRaw = formData.get("otherJds");
+      if (typeof otherJdsRaw === "string" && otherJdsRaw.trim()) {
+        otherJds = JSON.parse(otherJdsRaw) as JobDescription[];
+      }
+    } catch {
+      return NextResponse.json(
+        { error: "Dữ liệu JD đính kèm không hợp lệ." },
+        { status: 400 }
+      );
+    }
     const buffer = Buffer.from(await file.arrayBuffer());
 
     let extractedText: string | undefined;

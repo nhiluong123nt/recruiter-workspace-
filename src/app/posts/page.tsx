@@ -79,6 +79,20 @@ export default function PostsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(
     activePosts[0]?.id ?? null
   );
+
+  React.useEffect(() => {
+    if (genJdId && !activeJds.some((j) => j.id === genJdId)) {
+      setGenJdId(activeJds[0]?.id ?? "");
+    } else if (!genJdId && activeJds[0]?.id) {
+      setGenJdId(activeJds[0].id);
+    }
+  }, [activeJds, genJdId]);
+
+  React.useEffect(() => {
+    if (selectedId && !activePosts.some((p) => p.id === selectedId)) {
+      setSelectedId(activePosts[0]?.id ?? null);
+    }
+  }, [activePosts, selectedId]);
   const selectedPost: SocialPost | null = useMemo(
     () =>
       filteredPosts.find((p) => p.id === selectedId) ?? filteredPosts[0] ?? null,

@@ -111,7 +111,7 @@ export function JdSheetImportModal({
       const lower = file.name.toLowerCase();
       if (lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".ods")) {
         const buffer = await file.arrayBuffer();
-        const result = parseExcelWorkbook(buffer, file.name, sourceName, isBlind);
+        const result = await parseExcelWorkbook(buffer, file.name, sourceName, isBlind);
         hydrateWorkbookState(result);
       } else {
         const text = await file.text();
@@ -260,10 +260,14 @@ export function JdSheetImportModal({
           ? guideSummary.applyInstructionLabor || guideSummary.applyInstruction
           : guideSummary.applyInstruction
         : null;
+      const finalBlind = isBlind || c.isBlindDetected;
       return {
         ...c.item,
         source_name: sourceName.trim() || c.item.source_name,
-        is_blind: isBlind || c.isBlindDetected,
+        is_blind: finalBlind,
+        public_company_alias: finalBlind
+          ? "Doanh nghiệp đối tác"
+          : c.item.public_company_alias,
         apply_instruction:
           c.item.apply_instruction || matchedInstruction || undefined,
       };

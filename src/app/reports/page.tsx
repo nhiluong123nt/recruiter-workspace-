@@ -123,7 +123,7 @@ export default function ReportsPage() {
       }
       return { cv, days, endDateStr, daysRemaining };
     });
-  }, [cvs]);
+  }, [cvs, matchesActiveWorkspace]);
 
   // Channel effectiveness
   const channelStats = useMemo(() => {

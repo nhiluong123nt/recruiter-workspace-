@@ -64,6 +64,7 @@ export function CvSubmitTemplateModal({
       cv,
       jd,
       workspace,
+      templateKind: selectedTpl.kind,
       custom: {
         ngay_pv: ngayPv,
         thoi_gian_nhan_viec: thoiGianNhanViec,
