@@ -577,6 +577,16 @@ export default function JdsPage() {
   }, [activeWorkspaceId]);
 
   React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const jdIdParam = new URLSearchParams(window.location.search).get("jdId");
+    if (jdIdParam) {
+      const target = activeJds.find((j) => j.id === jdIdParam);
+      if (target) openExisting(target);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJds.length]);
+
+  React.useEffect(() => {
     if (!isCreating && selectedJd) {
       openExisting(selectedJd);
     }

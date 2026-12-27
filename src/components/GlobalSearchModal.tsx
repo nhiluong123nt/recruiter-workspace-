@@ -60,7 +60,7 @@ export function GlobalSearchModal({ onClose }: GlobalSearchModalProps) {
           subtitle: [j.source_name, j.location, j.salary_range]
             .filter(Boolean)
             .join(" • "),
-          href: "/jds",
+          href: `/jds?jdId=${encodeURIComponent(j.id)}`,
         });
       }
       if (out.length >= 6 && !q) break;
@@ -84,7 +84,7 @@ export function GlobalSearchModal({ onClose }: GlobalSearchModalProps) {
           ]
             .filter(Boolean)
             .join(" • "),
-          href: c.archived_at ? "/archive" : "/cvs",
+          href: c.archived_at ? "/archive" : `/cvs?cvId=${encodeURIComponent(c.id)}`,
         });
       }
       if (out.length >= 14 && !q) break;

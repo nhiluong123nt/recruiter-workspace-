@@ -20,6 +20,7 @@ import {
   Star,
   Trash2,
   UploadCloud,
+  UserPlus,
   X,
   XCircle,
 } from "lucide-react";
@@ -132,18 +133,97 @@ export default function CvsPage() {
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
   const [pitchCopied, setPitchCopied] = useState(false);
 
-  // Edit / Inspect CV modal
+  // Edit / Inspect CV modal & Quick-add LĐPT (no-CV) modal
   const [editingCv, setEditingCv] = useState<CvEvaluation | null>(null);
   const [submittingCv, setSubmittingCv] = useState<CvEvaluation | null>(null);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [qaName, setQaName] = useState("");
+  const [qaBirthYear, setQaBirthYear] = useState("");
+  const [qaPhone, setQaPhone] = useState("");
+  const [qaLocation, setQaLocation] = useState("");
+  const [qaSource, setQaSource] = useState("Zalo / Facebook");
+  const [qaSalary, setQaSalary] = useState("");
+  const [qaNotes, setQaNotes] = useState("");
+  const [qaJdId, setQaJdId] = useState<string>("");
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const cvIdParam = new URLSearchParams(window.location.search).get("cvId");
+    if (cvIdParam) {
+      const target = activeCvs.find((c) => c.id === cvIdParam);
+      if (target) setEditingCv(target);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCvs.length]);
 
   React.useEffect(() => {
     setSelection({ kind: "all" });
     setUploadFolderId("");
     setEditingCv(null);
     setSubmittingCv(null);
+    setShowQuickAdd(false);
     setUploadJdId(activeJds[0]?.id ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matchesActiveWorkspace]);
+
+  const handleQuickAddCandidate = (openSubmitModalAfter = false) => {
+    const targetJdId = qaJdId || uploadJdId || activeJds[0]?.id;
+    if (!qaName.trim() || !targetJdId) return;
+
+    const cleanPhone = qaPhone.replace(/\D/g, "");
+    if (cleanPhone.length >= 9) {
+      const dup = activeCvs.find(
+        (c) =>
+          c.candidate_phone &&
+          c.candidate_phone.replace(/\D/g, "") === cleanPhone
+      );
+      if (dup) {
+        setDuplicateAlert(
+          `Cảnh báo trùng SĐT: "${qaName.trim()}" (${qaPhone}) trùng với hồ sơ "${dup.candidate_name || dup.cv_file_name}" đã lưu trước đó!`
+        );
+      }
+    }
+
+    const parsedYear = qaBirthYear.trim() ? Number(qaBirthYear.trim()) : null;
+    const created = addCv({
+      jd_id: targetJdId,
+      folder_id: uploadFolderId || null,
+      candidate_name: qaName.trim(),
+      birth_year: parsedYear && !Number.isNaN(parsedYear) ? parsedYear : null,
+      age:
+        parsedYear && !Number.isNaN(parsedYear)
+          ? new Date().getFullYear() - parsedYear
+          : null,
+      candidate_phone: qaPhone.trim() || null,
+      candidate_email: null,
+      living_location: qaLocation.trim() || null,
+      expected_salary: qaSalary.trim() || null,
+      candidate_source: qaSource.trim() || null,
+      experience_summary: null,
+      cv_file_name: "Nhập tay (LĐPT / Không CV)",
+      verdict: "pass",
+      match_score: 100,
+      matched_criteria: ["Nhập nhanh trực tiếp từ Zalo/Facebook"],
+      missing_criteria: [],
+      red_flags: [],
+      summary: qaNotes.trim() || "Ứng viên nhập nhanh (không cần file CV).",
+      suggested_questions: [],
+      stage: "new",
+      recruiter_notes: qaNotes.trim() || null,
+    });
+
+    setQaName("");
+    setQaBirthYear("");
+    setQaPhone("");
+    setQaLocation("");
+    setQaSalary("");
+    setQaNotes("");
+    setShowQuickAdd(false);
+    setUploadMsg(`Đã thêm nhanh ứng viên "${created.candidate_name}" vào Kho!`);
+    if (openSubmitModalAfter) {
+      setSubmittingCv(created);
+    }
+  };
 
   const jdMap = useMemo(
     () => new Map(activeJds.map((j) => [j.id, j])),
@@ -382,6 +462,22 @@ export default function CvsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setQaJdId(
+                selection.kind === "jd"
+                  ? selection.jdId
+                  : uploadJdId || activeJds[0]?.id || ""
+              );
+              setShowQuickAdd(true);
+            }}
+            disabled={activeJds.length === 0}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            Nhập nhanh UV (LĐPT / Không CV)
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1565,6 +1661,155 @@ export default function CvsPage() {
                   Lưu thay đổi
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showQuickAdd && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#111113] rounded-2xl border border-slate-200 dark:border-zinc-800 w-full max-w-lg p-5 space-y-4 text-xs shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+              <div>
+                <h3 className="font-bold text-base text-slate-900 dark:text-zinc-100 flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-emerald-600" />
+                  Nhập nhanh Ứng viên (LĐPT / Không cần file CV)
+                </h3>
+                <p className="text-slate-500 mt-0.5">
+                  Dành cho ứng viên nhắn tin qua Zalo/FB — lưu xong có thể gửi ngay theo mẫu bên CTV.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQuickAdd(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Vị trí ứng tuyển (JD) *
+                </label>
+                <select
+                  value={qaJdId}
+                  onChange={(e) => setQaJdId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                >
+                  {activeJds.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {j.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Họ và tên ứng viên *
+                </label>
+                <input
+                  value={qaName}
+                  onChange={(e) => setQaName(e.target.value)}
+                  placeholder="VD: Nguyễn Văn A"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Số điện thoại (tự check trùng)
+                </label>
+                <input
+                  value={qaPhone}
+                  onChange={(e) => setQaPhone(e.target.value)}
+                  placeholder="VD: 0912345678"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Năm sinh
+                </label>
+                <input
+                  type="number"
+                  value={qaBirthYear}
+                  onChange={(e) => setQaBirthYear(e.target.value)}
+                  placeholder="VD: 1998"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Nơi ở hiện tại
+                </label>
+                <input
+                  value={qaLocation}
+                  onChange={(e) => setQaLocation(e.target.value)}
+                  placeholder="VD: Nhà Bè, TP.HCM"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Nguồn ứng viên
+                </label>
+                <input
+                  value={qaSource}
+                  onChange={(e) => setQaSource(e.target.value)}
+                  placeholder="VD: Facebook Group / Zalo"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Mức lương mong muốn (nếu có)
+                </label>
+                <input
+                  value={qaSalary}
+                  onChange={(e) => setQaSalary(e.target.value)}
+                  placeholder="VD: 10 - 12 triệu"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-slate-600 dark:text-zinc-300 font-medium mb-1">
+                  Ngày giờ hẹn phỏng vấn / Ghi chú
+                </label>
+                <textarea
+                  rows={2}
+                  value={qaNotes}
+                  onChange={(e) => setQaNotes(e.target.value)}
+                  placeholder="VD: Hẹn PV 8h00 sáng thứ 2 (đã nhắc mang CCCD/VNeID cấp 2)..."
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
+              <button
+                type="button"
+                onClick={() => setShowQuickAdd(false)}
+                className="px-4 py-2 rounded-full border border-slate-200 dark:border-zinc-700 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={!qaName.trim()}
+                onClick={() => handleQuickAddCandidate(false)}
+                className="px-4 py-2 rounded-full bg-[#111111] dark:bg-[#6C63FF] text-white font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                Lưu ứng viên
+              </button>
+              <button
+                type="button"
+                disabled={!qaName.trim()}
+                onClick={() => handleQuickAddCandidate(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" /> Lưu & Gửi theo mẫu CTV
+              </button>
             </div>
           </div>
         </div>

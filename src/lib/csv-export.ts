@@ -18,6 +18,14 @@ const STAGE_LABEL: Record<CvEvaluation["stage"], string> = {
   rejected: "Loại",
 };
 
+const COMMISSION_LABEL: Record<string, string> = {
+  none: "Chưa phát sinh",
+  submitted: "Đã gửi đối tác",
+  warranty: "Đang bảo hành / Đếm công",
+  eligible: "Đủ điều kiện thanh toán",
+  paid: "Đã nhận tiền HH",
+};
+
 function escapeCsvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
   const str = String(value);
@@ -56,6 +64,11 @@ export function buildCvsCsv(
     "Ngày bắt đầu thử việc",
     "Số ngày thử việc",
     "Kết quả thử việc",
+    "Ngày gửi đối tác (CTV)",
+    "Hoa hồng dự kiến (VNĐ)",
+    "Trạng thái đối soát HH",
+    "Ngày hết bảo hành / đủ công",
+    "Ngày đã nhận tiền HH",
     "File CV gốc",
     "Tóm tắt AI",
     "Ghi chú cá nhân",
@@ -84,6 +97,13 @@ export function buildCvsCsv(
       cv.probation_start_date ?? "",
       cv.probation_days ?? "",
       cv.probation_status ?? "",
+      cv.submitted_to_partner_at
+        ? new Date(cv.submitted_to_partner_at).toLocaleDateString("vi-VN")
+        : "",
+      cv.commission_amount ?? "",
+      cv.commission_status ? COMMISSION_LABEL[cv.commission_status] ?? "" : "",
+      cv.warranty_end_date ?? "",
+      cv.commission_paid_at ?? "",
       cv.cv_file_name,
       cv.summary,
       cv.recruiter_notes ?? "",

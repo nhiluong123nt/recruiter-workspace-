@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import {
   CalendarClock,
+  CalendarPlus,
   CheckCircle2,
   ExternalLink,
   MapPin,
@@ -28,6 +29,68 @@ const ONLINE_PLATFORM_LABEL: Record<OnlinePlatform, string> = {
   zalo: "Zalo Call",
   other: "Nền tảng Online khác",
 };
+
+function formatIcsDateTime(dateStr: string, timeStr: string): string {
+  const d = dateStr.replace(/-/g, "");
+  const t = `${(timeStr || "09:00").replace(/:/g, "").slice(0, 4)}00`;
+  return `${d}T${t}`;
+}
+
+function downloadEventIcs(evt: {
+  id: string;
+  title: string;
+  candidate_name: string;
+  date: string;
+  start_time: string;
+  end_time: string;
+  mode?: InterviewMode;
+  meeting_link: string | null;
+  offline_location?: string | null;
+  notes: string | null;
+}) {
+  const esc = (s: string) =>
+    s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+  const location =
+    evt.mode === "offline"
+      ? evt.offline_location || "Phỏng vấn trực tiếp"
+      : evt.meeting_link || "Phỏng vấn Online";
+  const desc = [
+    `Ứng viên: ${evt.candidate_name}`,
+    evt.meeting_link ? `Link họp: ${evt.meeting_link}` : "",
+    evt.notes ? `Ghi chú: ${evt.notes}` : "",
+  ]
+    .filter(Boolean)
+    .join("\\n");
+
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//RecruitApp//Schedule//VI",
+    "BEGIN:VEVENT",
+    `UID:${evt.id}@recruitapp`,
+    `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").split(".")[0]}Z`,
+    `DTSTART:${formatIcsDateTime(evt.date, evt.start_time)}`,
+    `DTEND:${formatIcsDateTime(evt.date, evt.end_time)}`,
+    `SUMMARY:${esc(`${evt.title} - ${evt.candidate_name}`)}`,
+    `LOCATION:${esc(location)}`,
+    `DESCRIPTION:${esc(desc)}`,
+    "BEGIN:VALARM",
+    "TRIGGER:-PT30M",
+    "ACTION:DISPLAY",
+    "DESCRIPTION:Nhắc lịch phỏng vấn sau 30 phút",
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `lich_pv_${evt.date}_${evt.candidate_name.replace(/\s+/g, "_")}.ics`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export default function SchedulePage() {
   const {
@@ -227,6 +290,14 @@ export default function SchedulePage() {
                                 <ExternalLink className="w-3 h-3" /> Link họp
                               </a>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => downloadEventIcs(evt)}
+                              className="w-7 h-7 rounded-full bg-white/80 dark:bg-black/25 flex items-center justify-center cursor-pointer"
+                              title="Tải file .ics thêm vào Google Calendar / Lịch iPhone (nhắc trước 30 phút)"
+                            >
+                              <CalendarPlus className="w-3.5 h-3.5" />
+                            </button>
                             <button
                               type="button"
                               onClick={() =>
