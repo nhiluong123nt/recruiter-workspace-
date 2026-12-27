@@ -227,7 +227,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       recruiterProfile: parsed.recruiterProfile ?? DEFAULT_RECRUITER_PROFILE,
       ctvProfile: parsed.ctvProfile ?? {
         ...DEFAULT_RECRUITER_PROFILE,
-        recruiter_name: "CTV Tuyển dụng (Cá nhân)",
+        recruiter_name: "Bộ phận Tuyển dụng",
       },
     };
   };
@@ -766,8 +766,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             source_type: ws?.kind === "company" ? "internal" : "external",
             source_name: item.source_name || ws?.name || "Google Sheet nguồn ngoài",
             is_blind: item.is_blind ?? (ws?.auto_blind ?? true),
-            working_hours: item.working_hours || profile.default_working_hours,
-            benefits: item.benefits || profile.default_benefits,
+            // KHÔNG tự bịa Giờ làm việc (T2-T6) / Đãi ngộ cho JD nhập từ Sheet ngoài nếu Sheet không ghi!
+            working_hours:
+              item.working_hours ||
+              (ws?.kind === "company" ? profile.default_working_hours : ""),
+            benefits:
+              item.benefits ||
+              (ws?.kind === "company" ? profile.default_benefits : ""),
             apply_instruction: resolvedApplyInstruction,
             sheet_row_key: rowKey,
             sheet_raw_content: item.sheet_raw_content || item.content_markdown,

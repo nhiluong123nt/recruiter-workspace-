@@ -39,9 +39,11 @@ export const DEFAULT_WORKSPACES: WorkspaceEntity[] = [
 export const DEFAULT_RECRUITER_PROFILE: RecruiterProfile = {
   recruiter_name: "Bộ phận Tuyển dụng",
   apply_email: "tuyendung@congty.vn",
-  apply_phone_zalo: "090x xxx xxx (Zalo)",
+  apply_phone_zalo: "090x xxx xxx",
   apply_instruction:
-    "Gửi CV (PDF) về email trên với tiêu đề: [Vị trí ứng tuyển] - [Họ và tên] - [SĐT]. Đính kèm Portfolio / sản phẩm đã làm (nếu có).",
+    "Gửi CV ứng tuyển kèm tiêu đề: [Vị trí] - [Họ tên] - [SĐT] (hoặc nhắn trực tiếp qua Zalo).",
+  apply_instruction_labor:
+    "Nhắn Họ tên, Năm sinh, SĐT, Nơi ở hiện tại và Ngày giờ có thể đi phỏng vấn qua Zalo.",
   default_working_hours: "Thứ 2 – Thứ 6 (08:30 – 17:30), nghỉ Thứ 7 & Chủ nhật",
   default_benefits:
     "• Lương tháng 13, thưởng hiệu suất KPI\n• Đóng BHXH đầy đủ theo quy định, phép năm 12 ngày\n• Môi trường chuyên nghiệp, lộ trình tăng lương định kỳ",

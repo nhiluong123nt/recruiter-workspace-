@@ -96,9 +96,14 @@ export function buildCleanJdText(
   const companyLine = getPublicCompany(jd, profile);
   const headerPrefix =
     profile.jd_header_prefix?.trim() || "THÔNG TIN TUYỂN DỤNG:";
-  const workingHoursClean = jd.working_hours?.trim()
+  const rawHours = jd.working_hours?.trim()
     ? cleanTextForSocialCopy(jd.working_hours)
-    : profile.default_working_hours?.trim() || "";
+    : jd.source_type === "internal"
+    ? profile.default_working_hours?.trim() || ""
+    : "";
+  const workingHoursClean = rawHours
+    .replace(/^(?:giờ làm việc|thời gian làm việc)\s*:?\s*\n?/i, "")
+    .trim();
   const applyLines = buildApplyChannelsLines(jd, profile);
   const isBlindExternal = jd.source_type === "external" && jd.is_blind;
   const safeLink =
