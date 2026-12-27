@@ -11,14 +11,6 @@ import type {
 
 export const DEFAULT_WORKSPACES: WorkspaceEntity[] = [
   {
-    id: "ws-company",
-    name: "Công ty tôi",
-    kind: "company",
-    sheet_url: null,
-    auto_blind: false,
-    last_synced_at: null,
-  },
-  {
     id: "ws-ctv-a",
     name: "CTV Công ty A",
     kind: "ctv",
@@ -37,16 +29,15 @@ export const DEFAULT_WORKSPACES: WorkspaceEntity[] = [
 ];
 
 export const DEFAULT_RECRUITER_PROFILE: RecruiterProfile = {
-  recruiter_name: "Bộ phận Tuyển dụng",
-  apply_email: "tuyendung@congty.vn",
+  recruiter_name: "CTV Tuyển dụng (Cá nhân)",
+  apply_email: "tuyendung@example.com",
   apply_phone_zalo: "090x xxx xxx",
   apply_instruction:
     "Gửi CV ứng tuyển kèm tiêu đề: [Vị trí] - [Họ tên] - [SĐT] (hoặc nhắn trực tiếp qua Zalo).",
   apply_instruction_labor:
     "Nhắn Họ tên, Năm sinh, SĐT, Nơi ở hiện tại và Ngày giờ có thể đi phỏng vấn qua Zalo.",
-  default_working_hours: "Thứ 2 – Thứ 6 (08:30 – 17:30), nghỉ Thứ 7 & Chủ nhật",
-  default_benefits:
-    "• Lương tháng 13, thưởng hiệu suất KPI\n• Đóng BHXH đầy đủ theo quy định, phép năm 12 ngày\n• Môi trường chuyên nghiệp, lộ trình tăng lương định kỳ",
+  default_working_hours: "",
+  default_benefits: "",
 };
 
 const now = new Date().toISOString();
@@ -78,40 +69,13 @@ export const DEFAULT_INDUSTRIES: string[] = [
 ];
 
 export const DEFAULT_SOURCES: string[] = [
-  "Công ty nội bộ",
   "Google Sheet nguồn ngoài",
   "Đối tác Headhunt / Agency",
-  "Giới thiệu nội bộ",
   "Khách hàng doanh nghiệp",
+  "Cộng tác viên tuyển dụng",
 ];
 
 export const SEED_JDS: JobDescription[] = [
-  {
-    id: "jd-demo-1",
-    workspace_id: "ws-company",
-    title: "Senior Fullstack Engineer (Next.js / Node.js)",
-    source_type: "internal",
-    source_name: "Công ty nội bộ",
-    is_blind: false,
-    internal_company_name: "Công ty Nội Bộ",
-    internal_notes: "Hiring Manager cần onboard trong tháng tới, ưu tiên có kinh nghiệm SaaS.",
-    public_company_alias: "Công ty Công nghệ Sản phẩm",
-    domain: "Công nghệ thông tin",
-    industry: "Phần mềm / SaaS",
-    location: "TP. Hồ Chí Minh",
-    experience_level: "3+ năm",
-    salary_range: "30 - 45 triệu VNĐ",
-    headcount: 2,
-    deadline: "2027-01-15",
-    status: "urgent",
-    content_markdown:
-      "## Mô tả công việc\n- Phát triển sản phẩm web nền tảng Next.js, TypeScript và PostgreSQL.\n- Tối ưu hiệu năng API và trải nghiệm người dùng.\n\n## Yêu cầu\n- Từ 3 năm kinh nghiệm React/Next.js và Node.js.\n- Hiểu rõ thiết kế CSDL quan hệ & Git workflow.\n\n## Quyền lợi\n- Lương tháng 13, thưởng hiệu suất, làm việc Hybrid linh hoạt.",
-    google_doc_url: null,
-    last_synced_at: null,
-    deleted_at: null,
-    created_at: now,
-    updated_at: now,
-  },
   {
     id: "jd-demo-2",
     workspace_id: "ws-ctv-a",
@@ -119,7 +83,7 @@ export const SEED_JDS: JobDescription[] = [
     source_type: "external",
     source_name: "Google Sheet nguồn ngoài",
     is_blind: true,
-    internal_company_name: "Đối tác Fintech ABC (BẢO MẬT - KHÔNG CÔNG KHAI)",
+    internal_company_name: "Đối tác Fintech ABC",
     internal_notes: "Phí dịch vụ 1.5 tháng lương. Liên hệ chị Lan HRD trước khi gửi CV.",
     public_company_alias: "Doanh nghiệp Fintech Top đầu tại Việt Nam",
     domain: "Kinh doanh / Sales",
@@ -142,23 +106,8 @@ export const SEED_JDS: JobDescription[] = [
 
 export const SEED_FOLDERS: CvFolder[] = [
   {
-    id: "folder-pass",
-    jd_id: "jd-demo-1",
-    name: "Fullstack — Đạt (Ưu tiên PV)",
-    color: "#16A34A",
-    deleted_at: null,
-    created_at: now,
-  },
-  {
-    id: "folder-review",
-    jd_id: "jd-demo-1",
-    name: "Fullstack — Cần xem thêm",
-    color: "#D97706",
-    deleted_at: null,
-    created_at: now,
-  },
-  {
     id: "folder-fail",
+    workspace_id: "ws-ctv-a",
     jd_id: "jd-demo-2",
     name: "Sales B2B — Lưu kho / Không đạt",
     color: "#DC2626",
@@ -169,52 +118,9 @@ export const SEED_FOLDERS: CvFolder[] = [
 
 export const SEED_CVS: CvEvaluation[] = [
   {
-    id: "cv-demo-1",
-    workspace_id: "ws-company",
-    applicant_code: "UV-001",
-    jd_id: "jd-demo-1",
-    folder_id: "folder-pass",
-    candidate_name: "Nguyễn Minh Tuấn",
-    birth_year: 1996,
-    age: new Date().getFullYear() - 1996,
-    candidate_phone: "0901 234 567",
-    candidate_email: "tuan.nguyen@example.com",
-    social_link: "https://linkedin.com/in/tuan-dev",
-    living_location: "Quận 7, TP. HCM",
-    expected_salary: "38 triệu net",
-    candidate_source: "LinkedIn",
-    experience_summary: "4 năm — Senior Fullstack",
-    cv_file_name: "NguyenMinhTuan_Fullstack_CV.pdf",
-    verdict: "pass",
-    is_talent_pool: false,
-    match_score: 88,
-    matched_criteria: [
-      "4 năm kinh nghiệm React/Next.js và Node.js",
-      "Từng xây dựng hệ thống SaaS với PostgreSQL",
-    ],
-    missing_criteria: ["Chưa nêu rõ kinh nghiệm tối ưu CI/CD quy mô lớn"],
-    red_flags: [],
-    summary:
-      "Ứng viên phù hợp cao (88%), đúng stack Next.js/Node.js/PostgreSQL và có kinh nghiệm sản phẩm SaaS thực tế.",
-    suggested_questions: [
-      "Bạn đã tối ưu truy vấn PostgreSQL chậm nhất trong dự án gần đây như thế nào?",
-      "Bạn mong muốn quy trình review code và làm việc nhóm ra sao?",
-    ],
-    stage: "probation",
-    probation_start_date: new Date(Date.now() - 25 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 10),
-    probation_days: 60,
-    probation_status: "in_probation",
-    recruiter_notes: "Đang thử việc 60 ngày, phản hồi tốt từ Tech Lead.",
-    deleted_at: null,
-    created_at: now,
-    updated_at: now,
-  },
-  {
     id: "cv-demo-2",
     workspace_id: "ws-ctv-a",
-    applicant_code: "UV-002",
+    applicant_code: "UV-001",
     jd_id: "jd-demo-2",
     folder_id: "folder-fail",
     candidate_name: "Trần Thu Hà",
@@ -242,14 +148,7 @@ export const SEED_CVS: CvEvaluation[] = [
     suggested_questions: [
       "Bạn có quan tâm vị trí chuyên viên Sales B2B khác phù hợp hơn không?",
     ],
-    suggested_other_jds: [
-      {
-        jd_id: "jd-demo-1",
-        jd_title: "Senior Fullstack Engineer (Next.js / Node.js)",
-        match_score: 25,
-        reason: "Không cùng mảng kỹ thuật — nên giữ ở nhóm Sales / CSKH.",
-      },
-    ],
+    suggested_other_jds: [],
     stage: "no_show",
     probation_status: "none",
     recruiter_notes: null,
@@ -261,21 +160,8 @@ export const SEED_CVS: CvEvaluation[] = [
 
 export const SEED_POSTS: SocialPost[] = [
   {
-    id: "post-demo-1",
-    jd_id: "jd-demo-1",
-    title: "[Threads] Tìm đồng đội Senior Fullstack Next.js",
-    platform: "threads",
-    angle: "storytelling",
-    content:
-      "Team sản phẩm bên mình đang cần tìm thêm 1 bạn Senior Fullstack (Next.js / Node.js) ở TP.HCM.\n\nLàm sản phẩm SaaS thật, không OT vô nghĩa, làm Hybrid linh hoạt và thu nhập rõ ràng 30 - 45 triệu.\n\nBạn nào đang tìm môi trường kỹ thuật sạch, ít họp hành thì chấm nhẹ bên dưới hoặc nhắn mình gửi JD chi tiết nhé!",
-    previous_content: null,
-    hashtags: ["#tuyendungIT", "#nextjs", "#vieclamHCM"],
-    deleted_at: null,
-    created_at: now,
-    updated_at: now,
-  },
-  {
     id: "post-demo-2",
+    workspace_id: "ws-ctv-a",
     jd_id: "jd-demo-2",
     title: "[LinkedIn] Trưởng nhóm Kinh doanh B2B (Blind JD)",
     platform: "linkedin",
@@ -328,26 +214,8 @@ export const SEED_REPLIES: ReplyTemplate[] = [
 
 export const SEED_EVENTS: InterviewEvent[] = [
   {
-    id: "evt-demo-1",
-    cv_id: "cv-demo-1",
-    jd_id: "jd-demo-1",
-    title: "Phỏng vấn kỹ thuật Vòng 1 — Fullstack",
-    candidate_name: "Nguyễn Minh Tuấn",
-    date: todayStr,
-    start_time: "09:30",
-    end_time: "10:30",
-    mode: "online",
-    online_platform: "google_meet",
-    meeting_type: "google_meet",
-    meeting_link: "https://meet.google.com/abc-defg-hij",
-    offline_location: null,
-    color_tone: "lilac",
-    status: "scheduled",
-    notes: "Hỏi sâu về Next.js App Router và tối ưu PostgreSQL.",
-    created_at: now,
-  },
-  {
     id: "evt-demo-2",
+    workspace_id: "ws-ctv-a",
     cv_id: null,
     jd_id: "jd-demo-2",
     title: "Trao đổi JD & Budget với Đối tác Fintech",
@@ -364,6 +232,7 @@ export const SEED_EVENTS: InterviewEvent[] = [
   },
   {
     id: "evt-demo-3",
+    workspace_id: "ws-ctv-a",
     cv_id: "cv-demo-2",
     jd_id: "jd-demo-2",
     title: "Gọi sơ vấn & Lưu Talent Pool",

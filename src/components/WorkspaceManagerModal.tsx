@@ -41,10 +41,10 @@ export function WorkspaceManagerModal({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
           <div>
             <h3 className="font-bold text-base text-[#111111] dark:text-zinc-100">
-              Quản lý Không gian (Công ty / CTV) & Google Sheet Thời gian thực
+              Quản lý Đối tác CTV & Google Sheet Thời gian thực
             </h3>
             <p className="text-slate-500 mt-0.5">
-              Gắn link Google Sheet (chế độ Ai có link đều xem được) cho từng bên để tự động kéo JD mới & cập nhật trạng thái mà không ghi đè bản JD bạn đã sửa.
+              Gắn link Google Sheet (chế độ Ai có link đều xem được) cho từng đối tác CTV để tự động kéo JD mới & cập nhật trạng thái mà không ghi đè bản JD bạn đã sửa.
             </p>
           </div>
           <button
@@ -62,9 +62,11 @@ export function WorkspaceManagerModal({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        {/* Existing Workspaces */}
+        {/* Existing CTV Workspaces */}
         <div className="space-y-3">
-          {workspaces.map((ws) => (
+          {workspaces
+            .filter((ws) => ws.kind === "ctv")
+            .map((ws) => (
             <div
               key={ws.id}
               className="p-4 rounded-2xl bg-[#F7F8FA] dark:bg-zinc-900 border border-slate-200/70 dark:border-zinc-800 space-y-2.5"

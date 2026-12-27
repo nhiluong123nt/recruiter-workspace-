@@ -166,7 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="font-bold text-base tracking-tight text-[#111111] dark:text-zinc-100">
               RecruitApp
             </div>
-            <div className="text-[11px] text-slate-400">AI HR Workspace</div>
+            <div className="text-[11px] text-slate-400">CTV & Headhunt CRM</div>
           </div>
         </div>
         {onNavigate && (
@@ -181,15 +181,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </div>
 
-      {/* Workspace Switcher (v2: Công ty tôi vs CTV A / B) */}
+      {/* Workspace Switcher (Chuyên CTV / Đối tác ngoài) */}
       <div className="px-3 pb-2 space-y-1.5">
         <select
           value={activeWorkspaceId}
           onChange={(e) => setActiveWorkspaceId(e.target.value)}
           className="w-full px-3 py-2 rounded-xl text-xs font-semibold bg-[#ECEBFF]/80 dark:bg-[#6C63FF]/20 text-[#111111] dark:text-zinc-100 border border-[#D8D6FF] dark:border-[#6C63FF]/40 cursor-pointer"
-          title="Chuyển không gian làm việc (tách biệt hoàn toàn JD, CV, Lịch & Báo cáo)"
+          title="Chuyển đối tác CTV (tách biệt hoàn toàn JD, CV, Lịch & Báo cáo)"
         >
-          <option value="ws-company">🏢 Công ty tôi (Nội bộ)</option>
           <option value="ctv_all">🤝 Tất cả đối tác CTV</option>
           {workspaces
             .filter((w) => w.kind === "ctv")
@@ -198,7 +197,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 &nbsp;&nbsp;↳ {w.name}
               </option>
             ))}
-          <option value="all">🌐 Tổng hợp (Công ty + CTV)</option>
         </select>
 
         <div className="grid grid-cols-2 gap-1.5">

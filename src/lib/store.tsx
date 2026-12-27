@@ -157,7 +157,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>("local");
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState(false);
-  const [activeWorkspaceId, setActiveWorkspaceIdState] = useState<string>("ws-company");
+  const [activeWorkspaceId, setActiveWorkspaceIdState] = useState<string>("ctv_all");
   const [sheetSyncing, setSheetSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const userIdRef = useRef<string | null>(null);
@@ -183,45 +183,55 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   });
 
   const normalizeState = (parsed: Partial<WorkspaceState>): WorkspaceState => {
-    const workspaces =
+    const rawWorkspaces =
       parsed.workspaces && parsed.workspaces.length > 0
         ? parsed.workspaces
         : DEFAULT_WORKSPACES;
-    const jds = (parsed.jds ?? SEED_JDS).map((j) => ({
-      ...j,
-      workspace_id:
-        j.workspace_id || (j.source_type === "external" ? "ws-ctv-a" : "ws-company"),
-      source_name:
-        j.source_name ||
-        (j.source_type === "external"
-          ? "CTV Công ty A"
-          : "Công ty tôi"),
-    }));
-    const jdWsMap = new Map(jds.map((j) => [j.id, j.workspace_id || "ws-company"]));
+    const ctvOnly = rawWorkspaces.filter(
+      (w) => w.kind === "ctv" && w.id !== "ws-company"
+    );
+    const workspaces = ctvOnly.length > 0 ? ctvOnly : DEFAULT_WORKSPACES;
+    const defaultCtvId = workspaces[0]?.id ?? "ws-ctv-a";
+    const jds = (parsed.jds ?? SEED_JDS)
+      .filter((j) => j.workspace_id !== "ws-company")
+      .map((j) => ({
+        ...j,
+        workspace_id: j.workspace_id || defaultCtvId,
+        source_name: j.source_name || "CTV Công ty A",
+      }));
+    const jdWsMap = new Map(jds.map((j) => [j.id, j.workspace_id || defaultCtvId]));
 
     return {
       workspaces,
       jds,
-      folders: (parsed.folders ?? SEED_FOLDERS).map((f) => ({
-        ...f,
-        workspace_id:
-          f.workspace_id || (f.jd_id ? jdWsMap.get(f.jd_id) : undefined) || "ws-company",
-      })),
-      cvs: (parsed.cvs ?? SEED_CVS).map((c) => ({
-        ...c,
-        workspace_id: c.workspace_id || jdWsMap.get(c.jd_id) || "ws-company",
-      })),
-      posts: (parsed.posts ?? SEED_POSTS).map((p) => ({
-        ...p,
-        workspace_id:
-          p.workspace_id || (p.jd_id ? jdWsMap.get(p.jd_id) : undefined) || "ws-company",
-      })),
+      folders: (parsed.folders ?? SEED_FOLDERS)
+        .filter((f) => f.workspace_id !== "ws-company")
+        .map((f) => ({
+          ...f,
+          workspace_id:
+            f.workspace_id || (f.jd_id ? jdWsMap.get(f.jd_id) : undefined) || defaultCtvId,
+        })),
+      cvs: (parsed.cvs ?? SEED_CVS)
+        .filter((c) => c.workspace_id !== "ws-company")
+        .map((c) => ({
+          ...c,
+          workspace_id: c.workspace_id || jdWsMap.get(c.jd_id) || defaultCtvId,
+        })),
+      posts: (parsed.posts ?? SEED_POSTS)
+        .filter((p) => p.workspace_id !== "ws-company")
+        .map((p) => ({
+          ...p,
+          workspace_id:
+            p.workspace_id || (p.jd_id ? jdWsMap.get(p.jd_id) : undefined) || defaultCtvId,
+        })),
       replies: parsed.replies ?? SEED_REPLIES,
-      events: (parsed.events ?? SEED_EVENTS).map((e) => ({
-        ...e,
-        workspace_id:
-          e.workspace_id || (e.jd_id ? jdWsMap.get(e.jd_id) : undefined) || "ws-company",
-      })),
+      events: (parsed.events ?? SEED_EVENTS)
+        .filter((e) => e.workspace_id !== "ws-company")
+        .map((e) => ({
+          ...e,
+          workspace_id:
+            e.workspace_id || (e.jd_id ? jdWsMap.get(e.jd_id) : undefined) || defaultCtvId,
+        })),
       domains: (parsed.domains ?? DEFAULT_DOMAINS).filter(
         (d) => !/câu hỏi thường gặp|thắc mắc|trang tính/i.test(d)
       ),
@@ -441,7 +451,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const savedWs = localStorage.getItem("ai_recruiter_active_ws");
-      if (savedWs) setActiveWorkspaceIdState(savedWs);
+      if (savedWs && savedWs !== "ws-company" && savedWs !== "all") {
+        setActiveWorkspaceIdState(savedWs);
+      }
     } catch {
       // ignore
     }
@@ -457,17 +469,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const matchesActiveWorkspace = useCallback(
     (workspaceId?: string) => {
-      const wsId = workspaceId || "ws-company";
-      if (activeWorkspaceId === "all") return true;
-      if (activeWorkspaceId === "ctv_all") return ctvWorkspaceIds.has(wsId);
+      const wsId = workspaceId || state.workspaces[0]?.id || "ws-ctv-a";
+      if (activeWorkspaceId === "all" || activeWorkspaceId === "ctv_all") {
+        return ctvWorkspaceIds.has(wsId);
+      }
       return wsId === activeWorkspaceId;
     },
-    [activeWorkspaceId, ctvWorkspaceIds]
+    [activeWorkspaceId, ctvWorkspaceIds, state.workspaces]
   );
 
   const getDefaultWorkspaceIdForNewItem = () => {
-    if (activeWorkspaceId === "all") return "ws-company";
-    if (activeWorkspaceId === "ctv_all") {
+    if (activeWorkspaceId === "all" || activeWorkspaceId === "ctv_all") {
       return state.workspaces.find((w) => w.kind === "ctv")?.id ?? "ws-ctv-a";
     }
     return activeWorkspaceId;
@@ -477,15 +489,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     (w) => w.id === activeWorkspaceId
   );
   const activeWorkspaceLabel =
-    activeWorkspaceId === "all"
-      ? "Tất cả (Công ty + CTV)"
-      : activeWorkspaceId === "ctv_all"
+    activeWorkspaceId === "all" || activeWorkspaceId === "ctv_all"
       ? "Tất cả đối tác CTV"
-      : activeWorkspaceObj?.name ?? "Công ty tôi";
+      : activeWorkspaceObj?.name ?? "Đối tác CTV";
 
-  const isCtvMode =
-    activeWorkspaceId === "ctv_all" || activeWorkspaceObj?.kind === "ctv";
-  const baseProfile = isCtvMode ? state.ctvProfile : state.recruiterProfile;
+  const isCtvMode = true;
+  const baseProfile = state.ctvProfile;
   const activeProfile: RecruiterProfile = activeWorkspaceObj?.profile
     ? { ...baseProfile, ...activeWorkspaceObj.profile }
     : baseProfile;
