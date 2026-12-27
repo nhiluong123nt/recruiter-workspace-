@@ -149,6 +149,9 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+const LEGACY_FAKE_OFFICE_HOURS =
+  "Thứ 2 – Thứ 6 (08:30 – 17:30), nghỉ Thứ 7 & Chủ nhật";
+
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>("local");
@@ -173,7 +176,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     recruiterProfile: DEFAULT_RECRUITER_PROFILE,
     ctvProfile: {
       ...DEFAULT_RECRUITER_PROFILE,
-      recruiter_name: "CTV Tuyển dụng (Cá nhân)",
+      recruiter_name: "Bộ phận Tuyển dụng",
+      default_working_hours: "",
+      default_benefits: "",
     },
   });
 
@@ -225,10 +230,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       ),
       sources: parsed.sources ?? DEFAULT_SOURCES,
       recruiterProfile: parsed.recruiterProfile ?? DEFAULT_RECRUITER_PROFILE,
-      ctvProfile: parsed.ctvProfile ?? {
-        ...DEFAULT_RECRUITER_PROFILE,
-        recruiter_name: "Bộ phận Tuyển dụng",
-      },
+      ctvProfile: parsed.ctvProfile
+        ? {
+            ...parsed.ctvProfile,
+            default_working_hours:
+              parsed.ctvProfile.default_working_hours === LEGACY_FAKE_OFFICE_HOURS
+                ? ""
+                : parsed.ctvProfile.default_working_hours,
+          }
+        : {
+            ...DEFAULT_RECRUITER_PROFILE,
+            recruiter_name: "Bộ phận Tuyển dụng",
+            default_working_hours: "",
+            default_benefits: "",
+          },
     };
   };
 
@@ -617,8 +632,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               location: r.location,
               experience_level: r.experience_level,
               salary_range: r.salary_range,
-              working_hours: profile.default_working_hours,
-              benefits: profile.default_benefits,
+              working_hours:
+                ws.kind === "company" ? profile.default_working_hours : "",
+              benefits: ws.kind === "company" ? profile.default_benefits : "",
               apply_instruction: matchedApply,
               headcount: 1,
               deadline: null,
@@ -867,7 +883,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const ts = new Date().toISOString();
     setState((s) => {
       const ws = s.workspaces.find((w) => w.id === workspaceId);
-      const fallback = ws?.kind === "ctv" ? s.ctvProfile : s.recruiterProfile;
+      const isCompany = ws?.kind === "company";
+      const fallback = isCompany ? s.recruiterProfile : s.ctvProfile;
       const prof = ws?.profile ? { ...fallback, ...ws.profile } : fallback;
       const nextJds = s.jds.map((j) => {
         if (j.deleted_at || (j.workspace_id || "ws-company") !== workspaceId) {
@@ -881,12 +898,37 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           cat === "labor" && prof.apply_instruction_labor?.trim()
             ? prof.apply_instruction_labor.trim()
             : prof.apply_instruction;
+
+        // Với Công ty nội bộ: cập nhật đồng loạt giờ làm & đãi ngộ theo Cấu hình Mẫu.
+        // Với CTV: xóa bỏ giờ hành chính mặc định bị điền nhầm trước đó (nếu có), chỉ cập nhật nếu bạn tự cấu hình riêng!
+        let nextHours = j.working_hours ?? "";
+        if (isCompany && prof.default_working_hours?.trim()) {
+          nextHours = prof.default_working_hours.trim();
+        } else if (!isCompany) {
+          if (nextHours.trim() === LEGACY_FAKE_OFFICE_HOURS) {
+            nextHours = "";
+          }
+          if (
+            prof.default_working_hours?.trim() &&
+            prof.default_working_hours.trim() !== LEGACY_FAKE_OFFICE_HOURS
+          ) {
+            nextHours = nextHours || prof.default_working_hours.trim();
+          }
+        }
+
+        let nextBenefits = j.benefits ?? "";
+        if (isCompany && prof.default_benefits?.trim()) {
+          nextBenefits = prof.default_benefits.trim();
+        } else if (!isCompany && prof.default_benefits?.trim()) {
+          nextBenefits = nextBenefits || prof.default_benefits.trim();
+        }
+
         return {
           ...j,
           job_category: cat,
           apply_instruction: matchedInstruction,
-          working_hours: j.working_hours || prof.default_working_hours,
-          benefits: j.benefits || prof.default_benefits,
+          working_hours: nextHours,
+          benefits: nextBenefits,
           updated_at: ts,
         };
       });

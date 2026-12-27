@@ -302,8 +302,8 @@ export default function JdsPage() {
       location: jd.location,
       experience_level: jd.experience_level,
       salary_range: jd.salary_range ?? "",
-      working_hours: jd.working_hours ?? recruiterProfile.default_working_hours,
-      benefits: jd.benefits ?? recruiterProfile.default_benefits,
+      working_hours: jd.working_hours ?? "",
+      benefits: jd.benefits ?? "",
       apply_instruction:
         jd.apply_instruction ??
         (jd.job_category === "labor" &&
@@ -427,9 +427,13 @@ export default function JdsPage() {
       working_hours:
         data.working_hours ||
         prev.working_hours ||
-        recruiterProfile.default_working_hours,
+        (prev.source_type === "internal"
+          ? recruiterProfile.default_working_hours
+          : ""),
       benefits:
-        data.benefits || prev.benefits || recruiterProfile.default_benefits,
+        data.benefits ||
+        prev.benefits ||
+        (prev.source_type === "internal" ? recruiterProfile.default_benefits : ""),
       apply_instruction:
         prev.apply_instruction || recruiterProfile.apply_instruction,
       content_markdown: data.content_markdown || prev.content_markdown,
