@@ -40,6 +40,14 @@ const QUICK_POST_REQS = [
   "Nhấn mạnh làm Hybrid / Linh hoạt",
 ];
 
+interface SavedPostSample {
+  id: string;
+  name: string;
+  content: string;
+}
+
+const POST_SAMPLES_KEY = "ai_recruiter_post_samples_v1";
+
 export default function PostsPage() {
   const { jds, posts, matchesActiveWorkspace, addPost, updatePost, softDeletePost } =
     useWorkspace();
@@ -53,12 +61,50 @@ export default function PostsPage() {
     [posts, matchesActiveWorkspace]
   );
 
-  // Generator state + custom requirements
+  // Generator state + custom requirements + reference sample
   const [genJdId, setGenJdId] = useState(activeJds[0]?.id ?? "");
   const [genPlatform, setGenPlatform] = useState<SocialPlatform>("threads");
   const [genAngle, setGenAngle] = useState<PostAngle>("storytelling");
   const [customReq, setCustomReq] = useState("");
+  const [referenceSample, setReferenceSample] = useState("");
+  const [sampleName, setSampleName] = useState("");
+  const [savedSamples, setSavedSamples] = useState<SavedPostSample[]>([]);
   const [generating, setGenerating] = useState(false);
+
+  React.useEffect(() => {
+    try {
+      const raw = localStorage.getItem(POST_SAMPLES_KEY);
+      if (raw) setSavedSamples(JSON.parse(raw) as SavedPostSample[]);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const persistSamples = (next: SavedPostSample[]) => {
+    setSavedSamples(next);
+    try {
+      localStorage.setItem(POST_SAMPLES_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSaveSample = () => {
+    if (!referenceSample.trim()) return;
+    const name =
+      sampleName.trim() || `Mẫu bài #${savedSamples.length + 1}`;
+    const next: SavedPostSample[] = [
+      { id: `smp-${Date.now()}`, name, content: referenceSample.trim() },
+      ...savedSamples,
+    ];
+    persistSamples(next);
+    setSampleName("");
+    setStatusMsg(`Đã lưu bài mẫu "${name}" để dùng lại cho các JD sau!`);
+  };
+
+  const handleDeleteSample = (id: string) => {
+    persistSamples(savedSamples.filter((s) => s.id !== id));
+  };
 
   // List filter
   const [search, setSearch] = useState("");
@@ -159,6 +205,7 @@ export default function PostsPage() {
           platform: genPlatform,
           angle: genAngle,
           customRequirements: customReq,
+          referenceSample: referenceSample.trim() || undefined,
         }),
       });
       const json = await res.json();
@@ -294,6 +341,73 @@ export default function PostsPage() {
             <Sparkles className="w-4 h-4" />
             {generating ? "AI đang soạn..." : "Soạn bài & Lưu Kho"}
           </button>
+        </div>
+
+        {/* Reference Sample Post (Soạn giống mẫu của bạn) */}
+        <div className="p-3 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200/70 dark:border-indigo-900/60 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-indigo-800 dark:text-indigo-300">
+              Bài đăng mẫu của bạn (dán mẫu bạn thích để AI viết GIỐNG HỆT bố cục, giọng văn &amp; icon)
+            </span>
+            {savedSamples.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {savedSamples.map((s) => (
+                  <span
+                    key={s.id}
+                    className="inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full bg-white dark:bg-zinc-900 border border-indigo-200 dark:border-indigo-800"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setReferenceSample(s.content)}
+                      className="font-medium text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer"
+                    >
+                      {s.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSample(s.id)}
+                      className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                      title="Xóa mẫu này"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <textarea
+            rows={3}
+            value={referenceSample}
+            onChange={(e) => setReferenceSample(e.target.value)}
+            placeholder="Dán 1 bài đăng tuyển dụng mẫu mà bạn ưng ý vào đây (để trống nếu muốn AI tự chọn bố cục)..."
+            className="w-full p-2.5 text-xs rounded-lg border border-indigo-200/80 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={sampleName}
+              onChange={(e) => setSampleName(e.target.value)}
+              placeholder="Đặt tên mẫu để lưu dùng lại (VD: Mẫu FB Group LĐPT)..."
+              className="flex-1 min-w-[200px] px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+            />
+            <button
+              type="button"
+              disabled={!referenceSample.trim()}
+              onClick={handleSaveSample}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium disabled:opacity-40 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" /> Lưu làm mẫu
+            </button>
+            {referenceSample.trim() && (
+              <button
+                type="button"
+                onClick={() => setReferenceSample("")}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 text-xs text-slate-500 cursor-pointer"
+              >
+                Xóa ô mẫu
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Custom requirements input + quick chips */}

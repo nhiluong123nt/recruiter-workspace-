@@ -254,17 +254,19 @@ export async function generateSocialPost(
   jd: JobDescription,
   platform: SocialPlatform,
   angle: PostAngle,
-  customRequirements?: string
+  customRequirements?: string,
+  referenceSample?: string
 ): Promise<GeneratedPostResult> {
   const safeJd = sanitizeJdForPublic(jd);
   const ai = getClient();
   const extraReq = customRequirements?.trim();
+  const sampleText = referenceSample?.trim();
 
   if (!ai) {
     return {
       title: `[${platform.toUpperCase()}] ${safeJd.title}`,
       content: cleanTextForSocialCopy(
-        `🚀 Đang tìm đồng đội cho vị trí ${safeJd.title} (${safeJd.location})\n\n• Đơn vị: ${safeJd.company_display}\n• Kinh nghiệm: ${safeJd.experience_level || "Linh hoạt"}\n• Thu nhập: ${safeJd.salary_range}\n${extraReq ? `\n📌 Yêu cầu bổ sung đã áp dụng: ${extraReq}\n` : ""}\n${safeJd.content_markdown.slice(0, 280)}...\n\n📩 Nhắn tin trực tiếp hoặc bình luận bên dưới để nhận JD chi tiết nhé!`
+        `🚀 Đang tìm đồng đội cho vị trí ${safeJd.title} (${safeJd.location})\n\n• Đơn vị: ${safeJd.company_display}\n• Kinh nghiệm: ${safeJd.experience_level || "Linh hoạt"}\n• Thu nhập: ${safeJd.salary_range}\n${extraReq ? `\n📌 Yêu cầu bổ sung đã áp dụng: ${extraReq}\n` : ""}${sampleText ? `\n📋 (Đang chạy chế độ demo — thêm GEMINI_API_KEY để AI học theo bài mẫu bạn dán)\n` : ""}\n${safeJd.content_markdown.slice(0, 280)}...\n\n📩 Nhắn tin trực tiếp hoặc bình luận bên dưới để nhận JD chi tiết nhé!`
       ),
       hashtags: ["#tuyendung", "#vieclam", "#hiring"],
       demo_mode: true,
@@ -275,9 +277,14 @@ export async function generateSocialPost(
 Hãy viết 1 bài đăng tuyển dụng tiếng Việt chuẩn SEO, chuyên nghiệp và tối ưu thuật toán nền tảng.
 - Nền tảng: ${PLATFORM_RULES[platform]}
 - Góc tiếp cận: ${ANGLE_RULES[angle]}
-${extraReq ? `- YÊU CẦU RIÊNG BẮT BUỘC CỦA RECRUITER (PHẢI TUÂN THỦ 100%): ${extraReq}` : ""}
+${
+  sampleText
+    ? `- BÀI MẪU THAM KHẢO CỦA NGƯỜI DÙNG (ƯU TIÊN CAO NHẤT — HÃY VIẾT GIỐNG HỆT BỐ CỤC, THỨ TỰ CÁC MỤC, CÁCH NGẮT DÒNG, VĂN PHONG VÀ PHONG CÁCH ICON/EMOJI CỦA BÀI MẪU NÀY, NHƯNG THAY TOÀN BỘ THÔNG TIN BẰNG DỮ LIỆU JD MỚI BÊN DƯỚI):\n"""\n${sampleText.slice(0, 3500)}\n"""`
+    : ""
+}
+${extraReq ? `- YÊU CẦU CHỈNH SỬA RIÊNG CỦA RECRUITER (PHẢI TUÂN THỦ 100%): ${extraReq}` : ""}
 - TUYỆT ĐỐI KHÔNG dùng ký tự định dạng Markdown (*, **, ##, ###, \`) trong nội dung bài đăng để khi copy dán lên Facebook/Threads/LinkedIn không bị dính ký tự lạ; hãy dùng gạch đầu dòng "•" hoặc "-" và xuống dòng tự nhiên.
-- TUYỆT ĐỐI chỉ dùng thông tin công khai dưới đây, không bịa thêm quyền lợi không có.
+- TUYỆT ĐỐI chỉ dùng thông tin công khai dưới đây (nếu là Blind JD tuyệt đối KHÔNG làm lộ tên công ty thật), không bịa thêm quyền lợi không có.
 
 DỮ LIỆU JD CÔNG KHAI:
 - Vị trí: ${safeJd.title}
@@ -306,6 +313,94 @@ Trả về ĐÚNG JSON:
   return {
     ...parsed,
     content: cleanTextForSocialCopy(parsed.content ?? ""),
+  };
+}
+
+export interface GeneratedPosterCopy {
+  badge_text: string;
+  role_title: string;
+  salary_text: string;
+  location_exp: string;
+  highlights: string;
+  cta_text: string;
+  demo_mode?: boolean;
+}
+
+export async function generatePosterCopy(
+  jd: JobDescription,
+  instruction?: string,
+  referenceSample?: string,
+  contactHint?: string
+): Promise<GeneratedPosterCopy> {
+  const safeJd = sanitizeJdForPublic(jd);
+  const ai = getClient();
+
+  if (!ai) {
+    return {
+      badge_text: "TUYỂN DỤNG GẤP",
+      role_title: safeJd.title,
+      salary_text: safeJd.salary_range || "Thỏa thuận hấp dẫn",
+      location_exp: [safeJd.location, safeJd.experience_level]
+        .filter(Boolean)
+        .join("  •  "),
+      highlights:
+        "• Môi trường làm việc năng động, thu nhập rõ ràng\n• Nhận việc ngay, hỗ trợ đào tạo bài bản\n• Quyền lợi & thưởng đầy đủ theo năng lực",
+      cta_text: contactHint
+        ? `Ứng tuyển ngay: ${contactHint}`
+        : "Inbox / Nhắn Zalo để nhận JD chi tiết & hẹn phỏng vấn!",
+      demo_mode: true,
+    };
+  }
+
+  const prompt = `Bạn là chuyên gia thiết kế nội dung Poster tuyển dụng tại Việt Nam.
+Hãy rút gọn thông tin JD thành nội dung SIÊU SÚC TÍCH, BẮT MẮT, vừa khít trên 1 ảnh Poster 1080px (không dài dòng, không dùng Markdown *, **, ##).
+${
+  referenceSample?.trim()
+    ? `- MẪU NỘI DUNG POSTER THAM KHẢO CỦA NGƯỜI DÙNG (HÃY GIỮ ĐÚNG PHONG CÁCH & CẤU TRÚC TƯƠNG TỰ):\n"""\n${referenceSample.trim().slice(0, 2000)}\n"""`
+    : ""
+}
+${instruction?.trim() ? `- YÊU CẦU CHỈNH SỬA CỦA NGƯỜI DÙNG: ${instruction.trim().slice(0, 1000)}` : ""}
+${contactHint?.trim() ? `- THÔNG TIN LIÊN HỆ GỢI Ý CHO CTA: ${contactHint.trim()}` : ""}
+- TUYỆT ĐỐI giữ nguyên quy tắc ẩn danh Blind JD (chỉ dùng Đơn vị hiển thị bên dưới, không tự bịa tên công ty thật).
+
+DỮ LIỆU JD CÔNG KHAI:
+- Vị trí: ${safeJd.title}
+- Đơn vị hiển thị: ${safeJd.company_display}
+- Địa điểm: ${safeJd.location}
+- Kinh nghiệm: ${safeJd.experience_level}
+- Mức lương: ${safeJd.salary_range}
+- Nội dung JD:
+${safeJd.content_markdown.slice(0, 2500)}
+
+Trả về ĐÚNG JSON:
+{
+  "badge_text": "Nhãn ngắn 2-4 từ in hoa (VD: WE ARE HIRING, TUYỂN GẤP, ĐI LÀM NGAY)",
+  "role_title": "Tên vị trí ngắn gọn ấn tượng",
+  "salary_text": "Mức thu nhập ngắn gọn",
+  "location_exp": "Địa điểm • Kinh nghiệm (1 dòng ngắn)",
+  "highlights": "3 đến 4 dòng gạch đầu dòng bằng dấu •, mỗi dòng dưới 65 ký tự",
+  "cta_text": "1 dòng kêu gọi ứng tuyển ngắn gọn kèm Zalo/Email nếu có"
+}`;
+
+  const response = await ai.models.generateContent({
+    model: MODEL_NAME,
+    contents: prompt,
+    config: { responseMimeType: "application/json" },
+  });
+
+  const parsed = safeJsonParse<GeneratedPosterCopy>(response.text ?? "{}");
+  return {
+    badge_text: cleanTextForSocialCopy(parsed.badge_text || "WE ARE HIRING"),
+    role_title: cleanTextForSocialCopy(parsed.role_title || safeJd.title),
+    salary_text: cleanTextForSocialCopy(parsed.salary_text || safeJd.salary_range),
+    location_exp: cleanTextForSocialCopy(
+      parsed.location_exp ||
+        [safeJd.location, safeJd.experience_level].filter(Boolean).join(" • ")
+    ),
+    highlights: cleanTextForSocialCopy(parsed.highlights || ""),
+    cta_text: cleanTextForSocialCopy(
+      parsed.cta_text || "Inbox / Nhắn Zalo để nhận JD chi tiết!"
+    ),
   };
 }
 

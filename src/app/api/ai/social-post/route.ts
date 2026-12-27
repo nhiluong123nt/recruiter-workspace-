@@ -13,6 +13,7 @@ export async function POST(req: Request) {
       platform?: SocialPlatform;
       angle?: PostAngle;
       customRequirements?: string;
+      referenceSample?: string;
     };
 
     if (!body.jd || !body.platform) {
@@ -26,7 +27,8 @@ export async function POST(req: Request) {
       body.jd,
       body.platform,
       body.angle ?? "balanced",
-      body.customRequirements?.slice(0, 2000)
+      body.customRequirements?.slice(0, 2000),
+      body.referenceSample?.slice(0, 4000)
     );
     return NextResponse.json({ data });
   } catch (err) {
