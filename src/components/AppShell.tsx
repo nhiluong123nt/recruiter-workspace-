@@ -70,7 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  if (pathname === "/login") {
+  if (pathname === "/login" || pathname.startsWith("/p/jd/")) {
     return (
       <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#09090B]">
         {children}

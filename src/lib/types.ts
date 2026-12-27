@@ -144,6 +144,8 @@ export interface JobDescription {
   is_edited_by_me?: boolean;
   is_new_from_sheet?: boolean;
   google_doc_url: string | null;
+  public_share_slug?: string | null;
+  public_share_url?: string | null;
   last_synced_at: string | null;
   deleted_at: string | null;
   created_at: string;

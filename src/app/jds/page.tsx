@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   FileText,
   Filter,
+  Link2,
   Plus,
   RotateCcw,
   Save,
@@ -77,6 +78,8 @@ const EMPTY_JD: Omit<
   status: "open",
   content_markdown: "",
   google_doc_url: "",
+  public_share_slug: null,
+  public_share_url: null,
   last_synced_at: null,
 };
 
@@ -149,6 +152,7 @@ export default function JdsPage() {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [copiedCleanJd, setCopiedCleanJd] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
+  const [sharingLink, setSharingLink] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
 
@@ -311,6 +315,8 @@ export default function JdsPage() {
       status: jd.status,
       content_markdown: jd.content_markdown,
       google_doc_url: jd.google_doc_url ?? "",
+      public_share_slug: jd.public_share_slug ?? null,
+      public_share_url: jd.public_share_url ?? null,
       last_synced_at: jd.last_synced_at,
     });
     setRemovedSensitive([]);
@@ -533,6 +539,78 @@ export default function JdsPage() {
       setFeedback(err instanceof Error ? err.message : "Lỗi chuẩn hóa JD");
     } finally {
       setAiLoading(false);
+    }
+  };
+
+  const handlePublishPublicLink = async () => {
+    if (!form.title.trim()) {
+      setFeedback("Vui lòng nhập tiêu đề JD trước khi tạo link công khai.");
+      return;
+    }
+    setSharingLink(true);
+    setFeedback(null);
+    try {
+      const targetJd: JobDescription = {
+        ...form,
+        id: selectedJd?.id || `jd-draft-${Date.now()}`,
+        deleted_at: null,
+        created_at: selectedJd?.created_at || new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      const res = await fetch("/api/public-jd", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jd: targetJd, profile: recruiterProfile }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Không tạo được link công khai.");
+
+      const { slug, url } = json.data as { slug: string; url: string };
+      setForm((prev) => ({
+        ...prev,
+        public_share_slug: slug,
+        public_share_url: url,
+      }));
+      if (selectedJd) {
+        updateJd(selectedJd.id, {
+          public_share_slug: slug,
+          public_share_url: url,
+        });
+      }
+      await navigator.clipboard.writeText(url);
+      setFeedback(
+        `Đã tạo & copy Link JD công khai sạch: ${url} (tự động gắn vào nút Copy JD gửi ứng viên)!`
+      );
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Lỗi tạo Link JD.");
+    } finally {
+      setSharingLink(false);
+    }
+  };
+
+  const handleRevokePublicLink = async () => {
+    if (!form.public_share_slug) return;
+    setSharingLink(true);
+    try {
+      await fetch("/api/public-jd", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: form.public_share_slug }),
+      });
+      setForm((prev) => ({
+        ...prev,
+        public_share_slug: null,
+        public_share_url: null,
+      }));
+      if (selectedJd) {
+        updateJd(selectedJd.id, {
+          public_share_slug: null,
+          public_share_url: null,
+        });
+      }
+      setFeedback("Đã thu hồi Link JD công khai — người ngoài không còn truy cập được nữa.");
+    } finally {
+      setSharingLink(false);
     }
   };
 
@@ -959,6 +1037,20 @@ export default function JdsPage() {
               </button>
               <button
                 type="button"
+                disabled={sharingLink}
+                onClick={handlePublishPublicLink}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
+                title="Tự tạo link trang JD sạch trên web của bạn (ẩn danh Blind JD & có sẵn nút nhắn Zalo/Email)"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                {sharingLink
+                  ? "Đang tạo link..."
+                  : form.public_share_url
+                  ? "Cập nhật & Copy Link JD"
+                  : "Tạo Link JD gửi UV"}
+              </button>
+              <button
+                type="button"
                 onClick={handleExportPdf}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300 cursor-pointer"
               >
@@ -994,6 +1086,45 @@ export default function JdsPage() {
               </button>
             </div>
           </div>
+
+          {form.public_share_url && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Link2 className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="font-semibold text-blue-900 dark:text-blue-200 shrink-0">
+                  Link JD công khai:
+                </span>
+                <a
+                  href={form.public_share_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-700 dark:text-blue-300 underline truncate"
+                >
+                  {form.public_share_url}
+                </a>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(form.public_share_url!);
+                    setFeedback("Đã copy Link JD công khai!");
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-white dark:bg-zinc-900 border border-blue-200 text-blue-700 font-semibold cursor-pointer"
+                >
+                  Copy Link
+                </button>
+                <button
+                  type="button"
+                  disabled={sharingLink}
+                  onClick={handleRevokePublicLink}
+                  className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 font-semibold cursor-pointer"
+                >
+                  Thu hồi link
+                </button>
+              </div>
+            </div>
+          )}
 
           {feedback && (
             <div className="px-3.5 py-2 rounded-lg text-xs font-medium bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">

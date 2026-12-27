@@ -29,6 +29,7 @@ type JdExportInput = Pick<
   | "apply_instruction"
   | "content_markdown"
   | "google_doc_url"
+  | "public_share_url"
 >;
 
 function escapeHtml(s: string): string {
@@ -106,10 +107,12 @@ export function buildCleanJdText(
     .trim();
   const applyLines = buildApplyChannelsLines(jd, profile);
   const isBlindExternal = jd.source_type === "external" && jd.is_blind;
-  const safeLink =
-    includeDocLink && !isBlindExternal && jd.google_doc_url?.trim()
-      ? jd.google_doc_url.trim()
-      : null;
+  // Ưu tiên Link JD công khai sạch của chính bạn (đã lọc Blind JD 100%)
+  const safeLink = jd.public_share_url?.trim()
+    ? jd.public_share_url.trim()
+    : includeDocLink && !isBlindExternal && jd.google_doc_url?.trim()
+    ? jd.google_doc_url.trim()
+    : null;
 
   const lines = [
     `${headerPrefix} ${jd.title || "Vị trí tuyển dụng"}`,
